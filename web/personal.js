@@ -719,9 +719,9 @@ function signInDevice(title){
 async function connectionsDrawer(){
   const body=titled('connections');
   const loading=element('p','',t('working'));body.append(loading);
-  const [services,servers,status,info,methods]=await Promise.all([
+  const [services,servers,status,info,methods,provider]=await Promise.all([
     api('/api/connections'),api('/api/mcp'),readDeviceStatus(2500),api('/api/phone'),
-    api(methodsURL).catch(()=>null)
+    api(methodsURL).catch(()=>null),api('/api/provider').catch(()=>null)
   ]).catch(e=>{loading.textContent=e.message;return [];});
   if(!info||!loading.isConnected)return;
   loading.remove();loadDevice(info);
@@ -758,6 +758,15 @@ async function connectionsDrawer(){
     body.append(phones);
   }
   const on=group(),off=group();
+  // Keep the option to disconnect a previously configured service.
+  if(provider?.custom) {
+    const disconnect=actionButton(tr('断开连接','Disconnect'),async()=>{
+      if(!confirm(tr('之后的对话将由 Ulemi 的默认服务处理。继续吗？','Future conversations will use Ulemi’s default service. Continue?')))return;
+      await api('/api/provider','PUT',{revision:provider.revision,custom:false});
+      if(drawerMode==='connections')await connectionsDrawer();
+    });
+    on.append(rowItem(tr('对话服务','Conversation service'),new URL(provider.endpoint).hostname,null,disconnect));
+  }
   for(const r of services){
     if(!r.account&&!r.available?.length&&!r.oauth)continue;
     (r.account?on:off).append(rowItem(t('service_'+r.id),r.account,()=>serviceDetail(r,false,status?.nativeLink)));
@@ -797,7 +806,7 @@ function serviceDetail(r,external,nativeLink){
     if(r.user_token){
       token.type='password';token.autocomplete='off';token.spellcheck=false;
       token.placeholder=tr('访问令牌','Access token');token.setAttribute('aria-label',token.placeholder);
-      body.append(element('p','',/notion/i.test(r.label)?tr('使用 Notion 商业版或企业版工作区的 MCP 令牌。','Use your Notion workspace MCP token.'):
+      body.append(element('p','',/notion/i.test(r.label)?tr('使用 Notion 商业版或企业版工作区的访问令牌。','Use your Notion workspace access token.'):
         /github/i.test(r.label)?tr('仅用于读取 GitHub。请使用只读令牌。','Use a read-only GitHub token.'):
         tr('请使用该服务为你签发的令牌。','Use a token issued to you by this service.')),token);
     }

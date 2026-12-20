@@ -329,7 +329,6 @@ pub fn router(state: State) -> Router {
         )
         .route("/api/mcp", get(mcp::list))
         .route("/api/mcp/{id}", axum::routing::put(mcp::select))
-        .route("/api/studio", get(studio::get).put(studio::save))
         .route("/api/traces/{id}", get(trace::read))
         .route("/api/desk", get(desk::history).post(desk::submit))
         .route("/api/desk/{id}", get(desk::read))
@@ -402,7 +401,6 @@ pub fn router(state: State) -> Router {
         .route("/api/jobs/{id}", get(job))
         .route("/api/jobs/{id}/events", get(events))
         .route("/api/memory", get(memory::get).put(memory::edit))
-        .route("/api/memory/file", get(memory::file))
         .layer(middleware::from_fn_with_state(state.clone(), protect))
         .with_state(provider::Workspace(state))
 }
@@ -463,19 +461,11 @@ async fn protect(Extract(state): Extract<State>, request: Request, next: Next) -
                 .into_response();
         }
     }
-    let private_file = request.uri().path() == "/api/memory/file";
-    if private_file && !logged_in && state.token.is_none() {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
     let mut result = next.run(request).await;
     let headers = result.headers_mut();
     headers.insert(
         header::CACHE_CONTROL,
-        HeaderValue::from_static(if private_file {
-            "no-store"
-        } else {
-            "private, no-store"
-        }),
+        HeaderValue::from_static("private, no-store"),
     );
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,

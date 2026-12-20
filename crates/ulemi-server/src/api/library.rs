@@ -22,7 +22,14 @@ static APPS: LazyLock<Vec<Value>> = LazyLock::new(|| {
 });
 
 pub(super) async fn catalog() -> Json<Vec<Value>> {
-    Json(APPS.clone())
+    // Keep existing installations intact, but do not offer developer utilities
+    // in the consumer catalog or to the desktop assistant.
+    Json(
+        APPS.iter()
+            .filter(|item| !matches!(item["id"].as_str(), Some("prompt-lab" | "training-desk")))
+            .cloned()
+            .collect(),
+    )
 }
 
 pub(super) fn editing_source(spec: &AppSpec) -> Value {

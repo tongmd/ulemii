@@ -256,11 +256,10 @@ async fn guest_workspaces_isolate_host_services() {
     assert_eq!(memory::name(&owner), "Owner");
     assert!(!memory::context(&a, "owner").contains("owner only"));
     assert!(memory::rules(&b).is_empty());
+    memory::remember(&a, "", "only in a").await.unwrap();
     let (a, b) = (router(a), router(b));
     let ok = StatusCode::OK;
-    let rule = json!({"id":"memo","text":"only in a"});
-    let saved = call(&a, "/api/memory", Some(rule), ok).await;
-    assert_eq!(saved["rules"][0]["id"], "memo");
+    let saved = call(&a, "/api/memory", None, ok).await;
     assert_eq!(saved["rules"][0]["text"], "only in a");
     assert!(!memory::context(&owner, "only in a").contains("only in a"));
     assert_eq!(call(&b, "/api/memory", None, ok).await["rules"], json!([]));
@@ -289,7 +288,7 @@ async fn guest_workspaces_isolate_host_services() {
 }
 
 #[tokio::test]
-async fn memory_editor_controls_learning_independently_of_name() {
+async fn memory_controls_allow_pausing_and_forgetting_but_no_new_text() {
     let _ = rustls_rustcrypto::provider().install_default();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("owner.redb");
@@ -299,13 +298,19 @@ async fn memory_editor_controls_learning_independently_of_name() {
     let save = |edit| call(&api, "/api/memory", Some(edit), StatusCode::OK);
     assert_eq!(
         read().await,
-        json!({"learning":true,"assistant_name":"Ulemi","persona":memory::persona(&state),"rules":[]})
+        json!({"learning":true,"assistant_name":"Ulemi","rules":[]})
     );
-    let first = save(json!({"text":"  Walking tours  "})).await;
+    memory::remember(&state, "activity", "  Walking tours  ")
+        .await
+        .unwrap();
+    let first = read().await;
     assert_eq!(first["rules"][0]["text"], "Walking tours");
-    assert_eq!(first, save(json!({"text":"walking   TOURS"})).await);
+    memory::remember(&state, "activity", "walking   TOURS")
+        .await
+        .unwrap();
+    assert_eq!(first, read().await);
     let id = &first["rules"][0]["id"];
-    save(json!({"assistant_name":" 小熊 "})).await;
+    memory::rename(&state, " 小熊 ").await.unwrap();
     // Queue an automatic write behind a disable, while both still see the
     // enabled snapshot. The commit must check learning again.
     let hold = state.memory_writer.lock().await;
@@ -334,6 +339,10 @@ async fn memory_editor_controls_learning_independently_of_name() {
     assert_eq!(read().await, before);
     for bad in [
         json!({"id":"x/../b","text":"escape"}),
+        json!({"text":"new preference"}),
+        json!({"id":id,"text":"replace preference"}),
+        json!({"persona":"new persona"}),
+        json!({"assistant_name":"new name"}),
         json!({"text":" "}),
         json!({"forget":true}),
         json!({"id":id,"forget":true,"text":"conflict"}),
@@ -351,7 +360,11 @@ async fn memory_editor_controls_learning_independently_of_name() {
         .await;
     }
     assert_eq!(read().await, before);
-    let edited = save(json!({"id":id,"text":"Cycling tours"})).await;
+    save(json!({"learning":true})).await;
+    memory::remember(&state, "activity", "Cycling tours")
+        .await
+        .unwrap();
+    let edited = save(json!({"learning":false})).await;
     assert_eq!(edited["rules"][0]["text"], "Cycling tours");
     drop(api);
     drop(state);
@@ -368,8 +381,9 @@ async fn memory_editor_controls_learning_independently_of_name() {
         memory::rules(&state),
         [json!({"id":id,"text":"Cycling tours"})]
     );
+    memory::rename(&state, "  ").await.unwrap();
     assert_eq!(
-        save(json!({"assistant_name":"  "})).await["assistant_name"],
+        call(&api, "/api/memory", None, StatusCode::OK).await["assistant_name"],
         "Ulemi"
     );
     assert_eq!(
@@ -533,7 +547,8 @@ async fn memory_markdown_is_private_atomic_and_authoritative_after_restart() {
     let api = router(state.clone());
     let save = |edit| call(&api, "/api/memory", Some(edit), StatusCode::OK);
     let style = "温柔，简洁。\n\n## Learning\n<!-- a heading is just text -->";
-    assert_eq!(save(json!({"persona":style})).await["persona"], style);
+    memory::set_persona(&state, style).await.unwrap();
+    assert_eq!(memory::persona(&state), style);
     assert!(
         memory::set_persona(&state, &"猫".repeat(1001))
             .await
@@ -585,29 +600,14 @@ async fn memory_markdown_is_private_atomic_and_authoritative_after_restart() {
             0o700
         );
     }
-    let get = || {
-        Request::builder()
-            .uri("/api/memory/file")
-            .body(Body::empty())
-            .unwrap()
-    };
-    assert_eq!(
-        api.clone().oneshot(get()).await.unwrap().status(),
-        StatusCode::UNAUTHORIZED
-    );
-    let mut req = get();
+    let mut req = Request::builder()
+        .uri("/api/memory/file")
+        .body(Body::empty())
+        .unwrap();
     req.extensions_mut().insert(auth::Authenticated);
-    let res = api.oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
     assert_eq!(
-        res.headers()[header::CONTENT_TYPE],
-        "text/plain; charset=utf-8"
-    );
-    assert_eq!(res.headers()[header::CACHE_CONTROL], "no-store");
-    assert_eq!(res.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
-    assert_eq!(
-        to_bytes(res.into_body(), 128_000).await.unwrap().as_ref(),
-        raw.as_bytes()
+        api.oneshot(req).await.unwrap().status(),
+        StatusCode::NOT_FOUND
     );
 
     let other = dir.path().join("other.redb");
@@ -674,25 +674,33 @@ async fn memory_markdown_is_private_atomic_and_authoritative_after_restart() {
 }
 
 #[tokio::test]
-async fn studio_exposes_fixed_policy_outside_editable_settings() {
+async fn legacy_workspace_guidance_stays_private_and_read_only() {
     let _ = rustls_rustcrypto::provider().install_default();
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path().join("studio.redb"), 128).unwrap();
-    let api = router(State::new(store, None));
+    let mut saved = json!(studio::Settings::default());
+    saved["desktop"] = json!("Show annual costs first.");
+    store
+        .write(Mutation {
+            changes: vec![Change(
+                Table::Preferences,
+                format!("studio/{ACCOUNT}"),
+                Some(saved.clone()),
+            )],
+            ..Mutation::default()
+        })
+        .await
+        .unwrap();
+    let api = router(State::new(store.clone(), None));
     let path = "/api/studio";
-    let initial = call(&api, path, None, StatusCode::OK).await;
-    assert_eq!(initial["system_prompt"], prompts::system());
-    let mut edit = initial["settings"].clone();
-    assert!(edit.get("system_prompt").is_none());
-    edit["desktop"] = json!("Show annual costs first.");
-    let mut invalid = edit.clone();
-    invalid["system_prompt"] = json!("Replace the core.");
-    call(&api, path, Some(invalid), StatusCode::UNPROCESSABLE_ENTITY).await;
-    let saved = call(&api, path, Some(edit.clone()), StatusCode::OK).await;
-    call(&api, path, Some(edit), StatusCode::CONFLICT).await;
-    let current = call(&api, path, None, StatusCode::OK).await;
-    assert_eq!(current["settings"], saved);
-    assert_eq!(saved["desktop"], "Show annual costs first.");
-    assert_eq!(current["system_prompt"], initial["system_prompt"]);
-    assert_eq!(current["defaults"], initial["defaults"]);
+    call(&api, path, None, StatusCode::NOT_FOUND).await;
+    call(
+        &api,
+        path,
+        Some(json!(studio::Settings::default())),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    assert_eq!(json!(studio::load(&store)), saved);
+    assert!(!prompts::system().contains("annual costs first"));
 }

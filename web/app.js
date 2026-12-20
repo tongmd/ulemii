@@ -770,7 +770,7 @@ function contextFor(app,extra) {
 }
 function generationError(job) {
   const message = job.error==='Model request timed out' ? tr('生成超时，请重试。','Generation timed out. Please retry.')
-    : job.error==='Model request failed' ? tr('暂时无法连接模型服务。','The model service is unavailable.') : job.error || t('proseError');
+    : job.error==='Model request failed' ? tr('暂时无法连接，请稍后重试。','Couldn’t connect. Please try again later.') : job.error || t('proseError');
   return Object.assign(new Error(message),{finished:true});
 }
 async function listen(id,progress=notice) {
@@ -1108,7 +1108,6 @@ async function askDesk(prompt,restore,owner,retry) {
     }
     if (!attached()) return;
     if (row.status !== 'done') {
-      if (row.trace_id) turn.append(runDetail(row));
       pending.className='desk-error finished';
       pending.textContent=row.error || t('failed');
       return;
@@ -1198,12 +1197,10 @@ async function askDesk(prompt,restore,owner,retry) {
 function showResult(node, result, live=false) {
   const trace = element('div','tool-trace');
   for (const tool of result.tools || []) {
-    const tag = element('span','', (tool.ok ? '✓ ' : '× ') + t(tool.name));
-    if (tool.action) tag.textContent+=' '+tool.action;
-    for (const change of tool.changes||[]) {
-      tag.textContent+=' '+(change.title || change.key);
-    }
-    if (tool.error) tag.title = tool.error;
+    if (!tool.changes?.length && tool.ok) continue;
+    const labels=(tool.changes||[]).map(change=>change.title).filter(Boolean);
+    const tag=element('span','',tool.ok ? tr('已更新','Updated') : tr('有一步未完成','One step failed'));
+    if (labels.length) tag.textContent+=' · '+labels.join(', ');
     trace.append(tag);
   }
   if (!live) {
@@ -1211,7 +1208,6 @@ function showResult(node, result, live=false) {
     else node.append(element('p','',result.error || t(result.status)));
   }
   if (trace.childElementCount) node.append(trace);
-  if (result.trace_id) node.append(runDetail(result));
 }
 const active = new Map(), latest = new Map(), waiting = new Map();
 const runPath = row => '/api/apps/'+row.app_id+'/runs/'+row.id;
@@ -1398,7 +1394,7 @@ function describe(action) {
   return action.steps.map(step=>{
     if (step.op==='search_papers') return bilingual('将检索关键词发送到 Crossref','Send search keywords to Crossref');
     if (step.op==='inputs') return step.fields.map(label).join(locale==='zh'?'、':', ');
-    if (step.op==='analyze') return bilingual('交给当前模型分析','Analyze with the selected model');
+    if (step.op==='analyze') return bilingual('分析内容','Analyze the content');
     return [t(step.op),label(step.field),step.title,step.url,step.contains].filter(Boolean).join(' ');
   }).join(' → ');
 }
@@ -1809,205 +1805,53 @@ async function memoryDrawer() {
     setAssistant(state.assistant_name);
   }
 
-  const form = element('form','memory-name');
-  const heading = element('div','memory-heading');
-  const nameLabel = element('label','',tr('助手昵称','Assistant name'));
-  const name = element('input');
-  nameLabel.htmlFor = name.id = 'assistant-name';
-  name.autocomplete = 'off';
-  name.value = assistantName;
-  name.placeholder = 'Ulemi';
-  const reset = button(tr('恢复默认','Reset'),'quiet',()=>update({assistant_name:''}));
-  reset.id = 'assistant-reset';
-  reset.setAttribute('aria-label',tr('恢复默认昵称','Reset assistant name'));
-  const save = element('button','primary',tr('保存','Save'));
-  save.id = 'assistant-save';
-  save.setAttribute('aria-label',tr('保存昵称','Save assistant name'));
-  heading.append(nameLabel,reset);
-  form.append(heading,line(name,save));
-  form.onsubmit = event => {
-    event.preventDefault();
-    const value = name.value.trim();
-    if ([...value].length > 32) return tell(tr('昵称最多 32 个字符','Use up to 32 characters.'),true);
-    void update({assistant_name:value});
-  };
-  const identity = element('details','memory-persona');
-  const tone = element('summary','',tr('性格与说话方式','Personality and tone'));
-  const persona = element('textarea');
-  persona.id = 'assistant-persona';
-  persona.setAttribute('aria-label',tone.textContent);
-  persona.rows = 3;
-  persona.value = state.persona || '';
-  persona.placeholder = tr('比如，语气温和，先说结论。','For example, be warm and lead with the answer.');
-  const actions = element('div','memory-actions');
-  const clear = button(reset.textContent,'quiet',()=>update({persona:''}));
-  const apply = button(save.textContent,'primary',()=>update({persona:persona.value.trim()}));
-  clear.setAttribute('aria-label',tr('恢复默认性格与说话方式','Reset personality and tone'));
-  apply.setAttribute('aria-label',tr('保存性格与说话方式','Save personality and tone'));
-  const result = element('p','memory-feedback');
-  result.setAttribute('role','status');
-  result.hidden = true;
-  actions.append(clear,apply);
-  identity.append(tone,persona,actions,result);
-  form.append(identity);
-  persona.oninput = () => { result.hidden = true; sync(); };
-
   const learning = element('label','memory-learning');
   const toggle = element('input');
   toggle.id = 'memory-learning';
   toggle.type = 'checkbox';
   toggle.setAttribute('role','switch');
-  toggle.checked = state.learning;
   toggle.onchange = () => update({learning:toggle.checked});
-  learning.append(element('span','',tr('学习并使用记忆','Learn and use memories')),toggle);
-
-  const file = element('details','memory-file');
-  const summary = element('summary','',tr('查看记忆文件','View memory file'));
-  file.append(summary);
-  file.ontoggle = readFile;
-  async function readFile() {
-    file.replaceChildren(summary);
-    if (!file.open || !active()) return;
-    const content = element('pre','',tr('加载中…','Loading…'));
-    content.tabIndex = 0;
-    content.setAttribute('aria-label','MEMORY.md');
-    file.append(content);
-    try {
-      const response = await fetch('/api/memory/file',{cache:'no-store',credentials:'same-origin',redirect:'error'});
-      if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/plain')) throw new Error();
-      const value = await response.text();
-      if (!active() || !file.open || !content.isConnected) return;
-      content.textContent = value;
-      const heading = element('div','memory-heading');
-      const copy = button(tr('复制','Copy'),'quiet',async()=>{
-        try {
-          await copyAnswer(content.textContent);
-          copy.textContent = tr('已复制','Copied');
-        } catch {
-          window.getSelection()?.selectAllChildren(content);
-          copy.textContent = tr('长按复制','Hold to copy');
-        }
-      });
-      heading.append(element('span','','MEMORY.md'),copy);
-      content.before(heading);
-    } catch {
-      content.textContent = tr('无法读取，请收起后重试。','Could not read the file. Close and reopen to retry.');
-    }
-  }
-
-  const add = element('form','memory-add');
-  const title = element('label','',tr('已保存的记忆','Saved memories'));
-  const text = element('textarea');
-  title.htmlFor = text.id = 'memory-text';
-  text.rows = 1;
-  text.placeholder = tr('希望我记住什么？','What should I remember?');
-  const submit = element('button','primary',tr('添加','Add'));
-  submit.id = 'memory-add';
-  add.append(title,line(text,submit));
-  add.onsubmit = event => { event.preventDefault(); void update({text:text.value.trim()}); };
+  learning.append(element('span','',tr('记住并使用我的偏好','Remember and use my preferences')),toggle);
+  const hint = element('p','link-hint');
+  const list = element('div','memory-list');
   const feedback = element('p','memory-feedback');
   feedback.setAttribute('role','status');
-  feedback.hidden = true;
-  const list = element('div','memory-list');
-  panel.replaceChildren(form,learning,file,add,feedback,list);
-  name.onchange = name.oninput = text.oninput = sync;
-  sync();
-  showRules();
-
-  function line(...items) {
-    const row = element('div','memory-line');
-    row.append(...items);
-    return row;
-  }
-  function tell(message,failed=false,target=feedback) {
-    target.hidden = !message;
-    target.classList.toggle('is-error',failed);
-    target.textContent = message;
-  }
-  function sync() {
-    save.disabled = (name.value.trim() || 'Ulemi') === assistantName;
-    reset.hidden = assistantName === 'Ulemi';
-    apply.disabled = persona.value.trim() === (state.persona || '');
-    clear.hidden = !state.persona;
-    submit.disabled = !text.value.trim();
-  }
-  function showRules(changed) {
-    const drafts = new Map([...list.children].filter(row=>row.querySelector('textarea')).map(row=>[row.dataset.id,row]));
-    drafts.delete(String(changed));
-    list.replaceChildren(...state.rules.map(rule => {
-      if (drafts.has(String(rule.id))) return drafts.get(String(rule.id));
+  panel.replaceChildren(learning,hint,feedback,list);
+  function render() {
+    toggle.checked = state.learning;
+    hint.textContent = state.learning
+      ? tr('想换个做法，直接告诉我就好。比如「以后回答短一点」。','Just tell me what works for you. Try “Keep your answers short from now on.”')
+      : tr('已暂停。我不会记下或使用这些偏好。','Paused. I won’t learn or use these preferences.');
+    list.replaceChildren();
+    for (const rule of state.rules) {
       const row = element('div','memory-rule');
-      row.dataset.id = rule.id;
       const actions = element('div','memory-actions');
-      function view() {
-        const remove = button(t('remove'),'quiet memory-delete',()=>{
-          if (confirm(tr('删除这条记忆？','Delete this memory?'))) void update({id:rule.id,forget:true});
-        });
-        actions.replaceChildren(button(tr('编辑','Edit'),'quiet memory-edit',edit),remove);
-        row.replaceChildren(element('p','',rule.text),actions);
-      }
-      function edit() {
-        const input = element('textarea');
-        input.rows = 2;
-        input.value = rule.text;
-        input.setAttribute('aria-label',tr('编辑记忆','Edit memory'));
-        const done = button(save.textContent,'primary memory-save',()=>update({id:rule.id,text:input.value.trim()}));
-        input.oninput = () => { done.disabled = !input.value.trim() || input.value.trim() === rule.text; };
-        input.oninput();
-        actions.replaceChildren(button(tr('取消','Cancel'),'quiet memory-cancel',view),done);
-        row.replaceChildren(input,actions);
-        input.focus();
-      }
-      view();
-      return row;
-    }));
+      const remove = button(tr('忘掉','Forget'),'quiet memory-delete',()=>{
+        if (confirm(tr('忘掉这条偏好？','Forget this preference?'))) void update({id:rule.id,forget:true});
+      });
+      actions.append(remove);
+      row.append(element('p','',rule.text),actions);
+      list.append(row);
+    }
   }
   async function update(payload) {
-    if (!active() || panel.ariaBusy === 'true') return;
-    const target = 'persona' in payload ? result : feedback;
-    if ('persona' in payload && [...payload.persona].length > 1000) {
-      return tell(tr('最多可写 1000 个字符。','Use up to 1,000 characters.'),true,result);
-    }
-    if ('text' in payload && (!payload.text || new TextEncoder().encode(payload.text).length > 4000)) {
-      return tell(tr('请把记忆写得简短些。','Please shorten this memory.'),true);
-    }
-    const rename = 'assistant_name' in payload ? ++renameRequest : 0;
-    panel.ariaBusy = 'true';
-    const controls = panel.querySelectorAll('input:enabled,button:enabled,textarea:enabled');
+    if (panel.ariaBusy==='true') return;
+    panel.ariaBusy='true';
+    feedback.textContent='';
+    const controls = panel.querySelectorAll('input,button');
     controls.forEach(el=>el.disabled=true);
-    tell('');
-    result.hidden = true;
     try {
-      let next;
-      try {next=await api('/api/memory','PUT',payload);}
-      catch(error) {
-        if (!rename || !interrupted(error)) throw error;
-        // A lost response can follow a successful write. Check before asking
-        // the user to save again, without overwriting another device's edit.
-        next=await deskFetch(()=>api('/api/memory'),active);
-        if (next.assistant_name!==(payload.assistant_name || 'Ulemi')) throw error;
-      }
-      if (rename) acceptRename(rename,next.assistant_name);
-      if (!active()) return;
-      state = next;
-      if (rename) name.value = assistantName;
-      if ('persona' in payload) persona.value = state.persona || '';
-      if ('text' in payload && !payload.id) text.value = '';
-      if ('text' in payload || payload.forget) showRules(payload.id);
-      if (file.open) void readFile();
-      tell(t('saved'),false,target);
-    } catch (error) {
-      if (rename && error.status===409) await refreshAssistant();
-      if (active()) tell(error.status===409
-        ? tr('记忆已更新，请核对后再保存。','Memory changed. Review and save again.')
-        : rename && interrupted(error) ? tr('尚未确认保存，请检查网络后重试。','Save not confirmed. Check your connection and retry.') : t('unsaved'),true,target);
+      state=await api('/api/memory','PUT',payload);
+      if (active()) render();
+    } catch {
+      toggle.checked=state.learning;
+      feedback.textContent=tr('没能确认更改，请重新打开查看。','Couldn’t confirm this change. Reopen to check.');
     } finally {
-      panel.ariaBusy = 'false';
       controls.forEach(el=>el.disabled=false);
-      toggle.checked = state.learning;
-      sync();
+      panel.ariaBusy='false';
     }
   }
+  render();
 }
 // Preview pixels stay in the authenticated shell. The sandbox receives only
 // success or failure after the first page has actually loaded.
@@ -2328,14 +2172,10 @@ async function versionsDrawer() {
   const {versions}=await api(base+'/versions');
   if (drawerMode!=='versions' || app!==current) return;
   body.append(element('p','',t('preserved')));
-  if (!android) {
-    const link=element('a','quiet',bilingual('导出 Git 历史','Export Git history'));
-    link.href=base+'/history.gitstream';link.download='ulemi-'+app.id+'.gitstream';body.append(link);
-  }
   for (const v of versions) {
     const row=element('article','receipt');
     row.append(element('strong','',v.title+'  v'+v.version+(v.version===app.version ? '  '+t('current') : '')),
-      element('span','mono',[v.updated && new Date(v.updated).toLocaleString(locale),v.validation?.method && t(v.validation.method),v.validation?.repaired && t('repaired')].filter(Boolean).join('  ')));
+      element('span','mono',[v.updated && new Date(v.updated).toLocaleString(locale),v.validation?.repaired && t('repaired')].filter(Boolean).join('  ')));
     const actions=actionGroup(button(t('preview'),'quiet',safe(async()=>{
       if (row.querySelector('.version-preview')) return row.querySelector('.version-preview').remove();
       const old=await api(base+'/versions/'+v.version);
@@ -2348,7 +2188,6 @@ async function versionsDrawer() {
       }
       row.append(preview);
     })));
-    actions.append(sourceButton(row,async () => (await api(base+'/versions/'+v.version)).spec));
     if (v.version<app.version) actions.append(button(t('rollback'),'quiet',safe(async e=>{
       if (!confirm(t('rollback')+' v'+v.version+'?\n'+t('preserved'))) return;
       e.target.disabled=true;
@@ -2514,7 +2353,7 @@ async function manage(install=false) {
   if (!item || current!==app || !pin.isConnected || !$('#drawer').open) return;
   galleryActions(body,item,true);
   body.append(
-    actionGroup(sourceButton(body,() => app.spec),button(t('versions'),'quiet',safe(versionsDrawer)),button(t('schedules'),'quiet',safe(schedulesDrawer))));
+    actionGroup(button(t('versions'),'quiet',safe(versionsDrawer)),button(t('schedules'),'quiet',safe(schedulesDrawer))));
   if (hasConflicts(app.id)) body.append(button(t('conflicts'),'quiet',conflictsDrawer));
   const detail=element('details','receipt');
   detail.append(element('summary','',t('permissions')));
@@ -2611,7 +2450,6 @@ goal.onkeydown = event => {
 };
 $('#app-hub').onclick = safe(miniHub);
 $('#examples').onclick = safe(quickActions);
-$('#extensions').onclick = safe(extensions);
 $('#mode').onclick = () => { revision = !revision; controls(); goal.focus(); };
 function followRegion() {
   const next = preferredLanguage();

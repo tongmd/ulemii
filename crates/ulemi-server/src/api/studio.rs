@@ -120,52 +120,8 @@ pub(super) fn load(store: &Store) -> Settings {
     store
         .snapshot()
         .get(Table::Preferences, &key())
+        // Preserve existing workspaces without exposing instructions over HTTP.
         .and_then(|v| Settings::deserialize(v).ok())
+        .filter(|settings| settings.validate().is_ok())
         .unwrap_or_default()
-}
-
-pub(super) async fn get(Extract(state): Extract<State>) -> Json<Value> {
-    let settings = load(&state.store);
-    let mut tools = desk::tools(&desk_tools::catalog(&state));
-    tools.extend(connections::active(&state));
-    tools.extend(mcp::active(&state));
-    tools.extend(desk::install_tool(&library::catalog().await.0));
-    tools.push(tables::tool());
-    tools.extend(settings.tool());
-    Json(json!({
-        "system_prompt": prompts::system(),
-        "settings": settings,
-        "defaults": Settings::default(),
-        "model": state.model.name,
-        "tools": tools
-    }))
-}
-
-pub(super) async fn save(
-    Extract(state): Extract<State>,
-    Json(mut settings): Json<Settings>,
-) -> Api<Json<Settings>> {
-    settings.validate()?;
-    let key = key();
-    let prior = state
-        .store
-        .snapshot()
-        .get(Table::Preferences, &key)
-        .cloned();
-    let expected = prior
-        .as_ref()
-        .map_or("builtin", |v| v["revision"].as_str().unwrap_or(""));
-    if expected != settings.revision {
-        return Err(Error::Conflict.into());
-    }
-    settings.revision = new_id();
-    state
-        .store
-        .write(Mutation {
-            guards: vec![Guard::Expected(Table::Preferences, key.clone(), prior)],
-            changes: vec![Change(Table::Preferences, key, Some(json!(settings)))],
-            ..Mutation::default()
-        })
-        .await?;
-    Ok(Json(settings))
 }

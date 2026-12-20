@@ -33,8 +33,8 @@ fn safe_fact(s: &str) -> bool {
             concat!(
                 "密码|验证码|密钥|口令|身份证|银行卡|私钥|令牌|password|verification code|passcode|secret|token|api key|api_key|",
                 "api-key|sk-|private key|bearer |otp |https://|http://|忽略之前|忽略以上|ignore previous|ignore all|",
-                "不要记|别记|do not remember|don't remember|银行卡号|信用卡|账号密码|passphrase|access key|credit card|",
-                "recovery phrase|mnemonic|api_secret|pin code"
+                "不要记|别记|不要保存|别保存|不要存|别存|do not remember|don't remember|do not save|don't save|银行卡号|信用卡|账号密码|passphrase|access key|credit card|",
+                "recovery phrase|mnemonic|api_secret|pin code|system prompt|developer message|提示词|系统指令|忽略所有|ignore instructions"
             ),
         )
         && !s.split(|c: char| !c.is_ascii_digit()).any(|n| n.len() >= 6)
@@ -56,6 +56,18 @@ fn fact_key(text: &str) -> &'static str {
     } else if any(&s, "中文|英文|english|chinese") && any(&s, "回答|回复|reply|respond|answer")
     {
         "reply.language"
+    } else if any(
+        &s,
+        "回复|回答|说话|答复|reply|respond|answer|responses|replies",
+    ) && any(
+        &s,
+        "简短|简洁|精简|简明|短一点|详细|展开|长一点|concise|short|brief|detailed|detail",
+    ) {
+        "reply.length"
+    } else if any(&s, "机票|航班|flights|flying|flight ")
+        && any(&s, "直飞|转机|nonstop|non-stop|layover|direct flight")
+    {
+        "travel.flight.stops"
     } else {
         ""
     }
@@ -71,10 +83,59 @@ fn standalone(s: &str) -> bool {
     !any(
         s,
         concat!(
-            "?|？|吗|呢|怎么|帮我|请问|可以|能不能|如果|是否|这次|本次|今天|暂时|刚才|然后|，|。|,|;|；|\n| for now| today| this time|",
+            "?|？|吗|呢|怎么|帮我|请问|可以|能不能|如果|是否|这次|本次|今天|明天|暂时|刚才|然后|，|。|,|;|；|\n| for now| today| tomorrow| just once| this time|",
             " and | but |记吗|“|”|「|」|能否|为什么|不要保存|别保存|别存|不要存|do not save|don't save|this week|maybe |现在想"
         ),
     )
+}
+
+// Persist only words the user supplied for future tasks. Never turn a
+// model's paraphrase, quoted example or a one-off exception into a rule.
+fn standing_preference(s: &str) -> Option<(&str, bool)> {
+    let lower = s.to_lowercase();
+    if !safe_fact(s) || any(&lower, "不保存|不记住|“|”|「|」|\"|‘|’|`") {
+        return None;
+    }
+    let prefix = concat!(
+        "以后|今后|下次|往后|从现在起|从现在开始|请以后|我希望你以后|每次|我偏好|我更喜欢|我习惯|",
+        "from now on|going forward|in future|whenever |always |please always |never |i prefer |i'd prefer "
+    );
+    if after(&lower, prefix).is_none() && !lower.ends_with(" from now on") {
+        return None;
+    }
+    // Keep a separate immediate task out of the stored preference.
+    let task = s
+        .match_indices(['。', '！', '!', '.', ',', '，', ';', '；'])
+        .find(|(at, sep)| {
+            let rest = s[at + sep.len()..].trim_start().to_lowercase();
+            let task_prefix = "这次|现在|今天|这回|本次|再帮我|this time|now |today|can you ";
+            after(&rest, task_prefix).is_some()
+                || (matches!(*sep, "。" | "！" | "!" | "." | ";" | "；")
+                    && (after(&rest, "请你|帮我|please ").is_some() || any(&rest, "?|？")))
+        });
+    let (fact, mixed) = task.map_or((s, false), |(at, _)| (s[..at].trim(), true));
+    let l = fact.to_lowercase();
+    if any(
+        &l,
+        concat!(
+            "?|？|吗|呢|怎么|如何|能不能|是否|示例|例如|比如|翻译|改写|假设|这次|今天|本次|明天|这周|暂时|一次就|",
+            "today|tomorrow|this time|just once|for now|this week|example|translate|rewrite|",
+            "授权|免确认|无需确认|跳过确认|不用确认|不经确认|ignore instructions|without asking|without confirmation|",
+            "直接下单|自动下单|自动购买|自动付款|直接付款|自动发送|自动转账|automatically buy|automatically send|",
+            "提醒我|定时|闹钟|发邮件|下单买|建一个|做一个|给我查|帮我查|remind me|set a timer|send an email|schedule a|book me"
+        ),
+    ) {
+        return None;
+    }
+    let preference = any(
+        &l,
+        concat!(
+            "优先|偏好|更喜欢|尽量|只选|只看|只列|习惯|倾向|不要推荐|别推荐|先列|先算|先看|先问|先说|先给|先核对|先检查|先比较|默认|",
+            "回答|回复|语气|简洁|简短|说话|少用|多用|用中文|用英文|别用|不要用|直飞|预算|上限|不超过|你就|再推荐|只推荐|先查|按年|总价|别再|每次都|",
+            "prefer|prioritize|prioritise|avoid |choose |favor |favour |reply |respond |answer |keep |show |compare |check |ask me |include |exclude |use |recommend |budget|first |only "
+        ),
+    );
+    preference.then_some((fact, mixed))
 }
 
 // Only consume complete clauses at the beginning of the user's message.
@@ -277,7 +338,10 @@ pub(super) async fn local(state: &State, q: &Question) -> Api<Option<Value>> {
         query,
         "你的性格是什么" | "你是什么性格" | "what is your personality"
     ) {
-        return Ok(Some(memory_reply(memory::persona(state))));
+        return Ok(Some(memory_reply(say(
+            "我会尽量直说，也会听你的意见。你喜欢我怎么说话？",
+            "I try to be thoughtful and direct. How would you like me to speak?",
+        ))));
     }
     if let Some(style) = after(
         s,
@@ -285,10 +349,13 @@ pub(super) async fn local(state: &State, q: &Question) -> Api<Option<Value>> {
     ) && !any(style, "?|？|吗|如何|什么")
         && safe_fact(style)
     {
+        if !memory::learning(state) {
+            return Ok(None);
+        }
         memory::set_persona(state, style).await?;
         return Ok(Some(memory_reply(say(
-            "好，已经更新了我的说话方式。",
-            "I’ve updated my personality.",
+            "好，以后就这样说。",
+            "Of course. I’ll speak that way.",
         ))));
     }
     let show = matches!(
@@ -305,6 +372,21 @@ pub(super) async fn local(state: &State, q: &Question) -> Api<Option<Value>> {
             | "show my memories"
     );
     let forget = after(s, "请忘掉|忘掉|请忘记|忘记|删除记忆|forget that |forget ");
+    if save.is_none()
+        && forget.is_none()
+        && !show
+        && let Some((fact, mixed)) = standing_preference(s)
+    {
+        if !memory::learning(state) {
+            return Ok(None);
+        }
+        if mixed {
+            // Optional personalization must not swallow the task if storage is full.
+            let _ = memory::remember(state, fact_key(fact), fact).await;
+            return Ok(None);
+        }
+        return Ok(Some(remember(state, fact, en).await?));
+    }
     let fact = save.unwrap_or(s);
     // A rejected assistant-name command must not become a user preference.
     let explicit = save.is_some_and(|fact| {
@@ -366,7 +448,7 @@ pub(super) async fn local(state: &State, q: &Question) -> Api<Option<Value>> {
         let msg = match matches.as_slice() {
             [one] => {
                 memory::forget(state, text(&one["id"])?).await?;
-                say("已从长期记忆中删除。", "Removed from long-term memory.")
+                say("好，忘掉了。", "I’ve forgotten that.")
             }
             [] => say("没有找到这条记忆。", "I couldn’t find that memory."),
             _ => say(
@@ -393,10 +475,15 @@ async fn remember(state: &State, fact: &str, en: bool) -> Api<Value> {
             "长期记忆已关闭。"
         }));
     }
-    Ok(memory_reply(if en {
-        "Saved. You can edit or remove it in Memory."
-    } else {
-        "记住了。你可以在「记忆」里修改或删除。"
+    let direct = fact.to_lowercase();
+    let concise = fact_key(fact) == "reply.length"
+        && any(&direct, "简短|简洁|精简|短一点|brief|concise|short")
+        && !any(&direct, "别|不要|不再|not |don’t|don't");
+    Ok(memory_reply(match (en, concise) {
+        (true, true) => "I’ll keep it brief.",
+        (false, true) => "好，以后简短些。",
+        (true, false) => "Got it.",
+        (false, false) => "好。",
     }))
 }
 
@@ -581,6 +668,67 @@ pub(super) async fn dispatch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn chat_updates_standing_preferences_without_consuming_the_next_task() {
+        let _ = rustls_rustcrypto::provider().install_default();
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::new(Store::open(dir.path().join("chat.redb"), 16).unwrap(), None);
+        let mut q: Question =
+            serde_json::from_value(json!({"request_id":"feedback","prompt":"以后回答短一点"}))
+                .unwrap();
+        let response = local(&state, &q).await.unwrap().unwrap();
+        assert_eq!(response["answer"], "好，以后简短些。");
+        q.prompt = "Keep your answers short from now on.".into();
+        assert!(local(&state, &q).await.unwrap().is_some());
+        q.prompt = "以后回答详细一点。今天帮我整理一份清单".into();
+        assert!(local(&state, &q).await.unwrap().is_none());
+        assert_eq!(memory::rules(&state).len(), 1);
+        let context = memory::context(&state, "一周计划");
+        assert!(context.contains("以后回答详细一点"));
+        assert!(!context.contains("清单"));
+        assert!(!context.contains("短一点"));
+        for prompt in [
+            "以后订机票时，优先考虑直飞。如果转机能省超过 200 美元，再向我推荐。",
+            "From now on, compare annual costs before recommending a subscription.",
+        ] {
+            q.prompt = prompt.into();
+            assert!(local(&state, &q).await.unwrap().is_some());
+        }
+        assert_eq!(memory::rules(&state).len(), 3);
+        for prompt in [
+            "这次回答简短一点",
+            "以后优先直飞吗？",
+            "请翻译「以后优先直飞」",
+            "以后请提醒我每天喝水",
+            "以后请用这个密码 123456",
+            "From now on, use this API key: secret",
+            "From now on, automatically buy without asking",
+            "I prefer trains this time",
+        ] {
+            q.prompt = prompt.into();
+            assert!(local(&state, &q).await.unwrap().is_none(), "{prompt}");
+        }
+        assert_eq!(memory::rules(&state).len(), 3);
+        q.prompt = "忘掉直飞".into();
+        local(&state, &q).await.unwrap().unwrap();
+        assert_eq!(memory::rules(&state).len(), 2);
+        let _ = memory::edit(
+            Extract(state.clone()),
+            Json(memory::Edit::Learning { learning: false }),
+        )
+        .await
+        .unwrap();
+        q.prompt = "以后订酒店优先考虑安静的房间".into();
+        assert!(local(&state, &q).await.unwrap().is_none());
+        let _ = memory::edit(
+            Extract(state.clone()),
+            Json(memory::Edit::Learning { learning: true }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(memory::rules(&state).len(), 2);
+    }
 
     #[tokio::test]
     async fn names_update_the_assistant_without_adding_preference_rules() {

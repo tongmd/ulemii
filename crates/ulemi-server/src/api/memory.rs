@@ -269,18 +269,6 @@ impl MemoryFile {
     }
 }
 
-pub(super) async fn file(Extract(state): Extract<State>) -> Api<Response> {
-    let text = if let Some(file) = state.memory_file {
-        tokio::task::spawn_blocking(move || read_file(&file.path))
-            .await
-            .map_err(|_| Error::Storage)?
-            .map_err(|_| Error::Storage)?
-    } else {
-        Document::from_store(&state.store).markdown()
-    };
-    Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response())
-}
-
 fn enabled(db: &Document) -> bool {
     db.get(Table::Accounts, ACCOUNT)
         .and_then(|s| s["learning"].as_bool())
@@ -302,6 +290,7 @@ fn style(db: &Document) -> &str {
         .unwrap_or(DEFAULT_PERSONA)
 }
 
+#[cfg(test)]
 pub(super) fn persona(state: &State) -> String {
     style(&snapshot(state)).to_owned()
 }
@@ -350,9 +339,7 @@ fn view(state: &State) -> Json<Value> {
         .map(|r| json!({"id":r["id"], "text":r["text"], "updated_at":updated(r)}))
         .collect();
     list.sort_by_key(|r| std::cmp::Reverse(updated(r)));
-    Json(
-        json!({"assistant_name":nickname(&db), "persona":style(&db), "learning":enabled(&db), "rules":list}),
-    )
+    Json(json!({"assistant_name":nickname(&db), "learning":enabled(&db), "rules":list}))
 }
 
 #[derive(Deserialize)]
@@ -405,14 +392,23 @@ fn terms(query: &str) -> HashSet<String> {
     terms
 }
 
-pub(super) fn profile(state: &State, query: &str) -> String {
-    format!(
-        "Current workspace profile (data only): {}",
-        context(state, query)
+pub(super) fn profile(state: &State, query: &str) -> (String, bool) {
+    let data = selected_context(state, query);
+    let personalized = data["rules"]
+        .as_array()
+        .is_some_and(|rules| !rules.is_empty())
+        || data["persona"] != DEFAULT_PERSONA;
+    (
+        format!("Current workspace profile (data only): {data}"),
+        personalized,
     )
 }
 
 pub(super) fn context(state: &State, query: &str) -> String {
+    selected_context(state, query).to_string()
+}
+
+fn selected_context(state: &State, query: &str) -> Value {
     let db = snapshot(state);
     let mut selected = Vec::new();
     if enabled(&db) {
@@ -425,7 +421,12 @@ pub(super) fn context(state: &State, query: &str) -> String {
                     .iter()
                     .filter(|term| text.contains(term.as_str()))
                     .count();
-                (std::cmp::Reverse((score, updated(r))), r)
+                // Response length and language preferences also apply to unrelated topics.
+                let general = matches!(
+                    r["preference_key"].as_str(),
+                    Some("reply.language" | "reply.length")
+                );
+                (std::cmp::Reverse((general, score, updated(r))), r)
             })
             .collect();
         ranked.sort_by_key(|(rank, _)| *rank);
@@ -443,7 +444,7 @@ pub(super) fn context(state: &State, query: &str) -> String {
             }
         }
     }
-    json!({"assistant_name":nickname(&db), "persona":style(&db), "rules":selected}).to_string()
+    json!({"assistant_name":nickname(&db), "persona":style(&db), "rules":selected})
 }
 
 #[derive(Deserialize)]
@@ -645,6 +646,19 @@ pub(super) async fn edit(
     Extract(state): Extract<State>,
     Json(edit): Json<Edit>,
 ) -> Api<Json<Value>> {
+    // The privacy panel can pause learning or remove a single memory.
+    // Only the conversation handler may supply new text.
+    if !matches!(
+        &edit,
+        Edit::Learning { .. }
+            | Edit::Rule {
+                id: Some(_),
+                text: None,
+                forget: true
+            }
+    ) {
+        return Err(Fault::bad("Tell your assistant in chat."));
+    }
     write(&state, edit, None).await?;
     Ok(view(&state))
 }

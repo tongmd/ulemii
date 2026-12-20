@@ -347,7 +347,8 @@ async fn route(state: &State, q: &Question, row: &mut Value) -> Api<Value> {
             .ok_or_else(|| Fault::bad("Skill unavailable"))?;
         messages.push(prompts::guidance("Selected skill", &guide));
     }
-    messages.push(json!({"role":"user","content":memory::profile(state,&q.prompt)}));
+    let (profile, personalized) = memory::profile(state, &q.prompt);
+    messages.push(json!({"role":"user","content":profile}));
     if !q.team
         && let Some(site) = &state.publisher
     {
@@ -533,6 +534,7 @@ async fn route(state: &State, q: &Question, row: &mut Value) -> Api<Value> {
             // A public search never sees workspace guidance. Let the desktop
             // apply custom behavior or a selected skill to the returned evidence.
             if previous == 0
+                && !personalized
                 && settings.desktop == GUIDE
                 && q.skill.is_none()
                 && calls.len() == 1
