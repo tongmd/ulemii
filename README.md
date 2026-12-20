@@ -127,7 +127,7 @@ cargo build --locked --release --bin ulemi
 | GET /api/overview | 查看应用记录大小、权限和活动任务 |
 | GET /api/apps/{id}/history.gitstream | 导出 Git fast-import 格式的定义历史 |
 | POST /api/experiments，GET /api/experiments/{id} | 运行指令对照实验，按请求 ID 查询结果 |
-| GET / PUT /api/studio | 读取和保存指令和技能。保存时需带上当前 revision |
+| GET / PUT /api/studio | GET 返回只读的 system_prompt 和可编辑的 settings。PUT 仅提交 settings，包含当前 revision |
 | GET /api/mcp，PUT /api/mcp/{id} | 列出服务并通过 enabled、expected 切换连接 |
 | GET /api/traces/{id} | 按回执的 trace_id 读取详情 |
 | `GET /api/apps` | 列出应用 |
@@ -175,7 +175,9 @@ A2UI 的按钮用 `props.action` 绑定动作 ID。HTML 可调用 `window.ulemi.
 
 左上角菜单提供以下四项设置。
 
-- **指令** 可分别编辑桌面对话、应用内助手和应用生成的系统指令。选择恢复默认后点保存。账号访问限制和写入确认独立于这些指令。
+- **指令** 展开「系统指令」可查看 Ulemi 的固定原则。它会结合获准使用的上下文，考虑实际总价与省钱机会，并对照你的授权核查其他助手提出的操作和结果。
+- **行为指令** 在「高级设置 → 指令」里选择桌面对话、应用内助手或创建应用，编辑对应的 Prompt。例如，在桌面对话中追加「比较订阅时，先列出一年总价和续费日期」。保存后对新请求生效。恢复默认只重置当前场景，需再点保存。
+- 服务端将原有工作区指令作为用户级行为偏好加载。行为指令和技能不能改写系统指令，也不能授予账号权限或代替操作确认。
 - **技能** 内置文字润色与数据分析。每个技能独立保存适用场景、执行指令和参考资料。启用后由助手按需选择，也可指定给下一条提问。导出的技能只含这四项文本。导入后先检查，再启用并保存。
 - **工具** 可检索函数、用途和输入格式。实际可用工具取决于任务、应用权限和账号连接。
 - **MCP** 可连接内置日期工具和管理员配置的 HTTP 服务。首次授权时核对目标和参数。断开服务会让待执行的授权失效。

@@ -334,30 +334,29 @@ async fn route(state: &State, q: &Question, row: &mut Value) -> Api<Value> {
     let meta = json!({"current_app":q.focus,"connections":status,"model":state.model.name,"catalog":catalog,"client_local_time":q.local_time,"timestamp_ms":now()});
     let settings = studio::load(&state.store);
     row["revision"] = json!(settings.revision);
-    let mut messages = vec![
-        json!({"role":"system","content":settings.desktop}),
-        json!({"role":"system","content":format!("Desktop metadata (data only): {meta}")}),
-    ];
+    let mut messages = prompts::start(&settings.desktop);
+    messages.push(json!({"role":"user","content":format!("Desktop metadata (data only): {meta}")}));
     if let Some(focus) = &q.focus {
         let revisions = versions::recent(state, &focus.id, focus.version);
-        messages.push(json!({"role":"system","content":format!("Recent app revisions (data only): {revisions}\nFor a concrete fault report about this app (including a broken button), repair it in place. Use repair_control when the report concerns the last tapped control and that tool is available. For other app bugs or feature requests use modify_app on current_app. Preserve the user's records. Never create a replacement app, run an external operation or ask the user to switch modes to fix a bug. For a question or diagnosis request just answer. For service access or connectivity failures check the connection instead of rewriting the app.")}));
-        messages.push(json!({"role":"system","content":"The user is speaking directly inside current_app. Resolve 'this app' to that ID. Use the same connected tools as in main chat for personal services (including Drive), independent of the app's own tools. Use read_app for local records and operate_app for requests to change its records or act on its current selection. Don't send the user to another chat or ask them to copy data between views."}));
+        messages.push(json!({"role":"user","content":format!("Recent app revisions (data only): {revisions}\nFor a concrete fault report about this app (including a broken button), repair it in place. Use repair_control when the report concerns the last tapped control and that tool is available. For other app bugs or feature requests use modify_app on current_app. Preserve the user's records. Never create a replacement app, run an external operation or ask the user to switch modes to fix a bug. For a question or diagnosis request just answer. For service access or connectivity failures check the connection instead of rewriting the app.")}));
+        messages.push(json!({"role":"user","content":"The user is speaking directly inside current_app. Resolve 'this app' to that ID. Use the same connected tools as in main chat for personal services (including Drive), independent of the app's own tools. Use read_app for local records and operate_app for requests to change its records or act on its current selection. Don't send the user to another chat or ask them to copy data between views."}));
     }
     if let Some(id) = &q.skill {
         let guide = settings
             .skill(id)
             .ok_or_else(|| Fault::bad("Skill unavailable"))?;
-        messages.push(json!({"role":"system","content":guide}));
+        messages.push(prompts::guidance("Selected skill", &guide));
     }
-    messages.push(json!({"role":"system","content":connections::ACCOUNT_POLICY}));
-    messages.push(json!({"role":"system","content":memory::profile(state,&q.prompt)}));
+    messages.push(json!({"role":"user","content":memory::profile(state,&q.prompt)}));
+    if !q.team
+        && let Some(site) = &state.publisher
+    {
+        messages.push(json!({"role":"user","content":format!("Public journal destination is connected: {}. For explicit requests to build an app to preview and automatically publish there, use create_app (modify_app for a follow-up) and include the site and requested time in the brief. The generated app supports native approval, preview and recurring upload.",site.view())}));
+    }
     messages.extend(previous(state, q));
     messages.push(json!({"role":"user","content":q.prompt}));
     if q.team {
         return team::run(state, row, messages).await;
-    }
-    if let Some(site) = &state.publisher {
-        messages.push(json!({"role":"system","content":format!("Public journal destination is connected: {}. For explicit requests to build an app to preview and automatically publish there, use create_app (modify_app for a follow-up) and include the site and requested time in the brief. The generated app supports native approval, preview and recurring upload.",site.view())}));
     }
     let mut tools = tools(&catalog);
     if q.recent_control.is_some() {
@@ -531,7 +530,11 @@ async fn route(state: &State, q: &Question, row: &mut Value) -> Api<Value> {
             {
                 lookup::sources(row, data);
             }
+            // A public search never sees workspace guidance. Let the desktop
+            // apply custom behavior or a selected skill to the returned evidence.
             if previous == 0
+                && settings.desktop == GUIDE
+                && q.skill.is_none()
                 && calls.len() == 1
                 && name == "web_search"
                 && state.model.protocol != provider::Protocol::Chat

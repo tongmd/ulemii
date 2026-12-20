@@ -292,9 +292,20 @@ async function studioDrawer() {
   }
   function prompts() {
     const section=element('section');
-    section.append(chooser(bilingual('系统指令','System prompt'),[['desktop',t('desktop')],['app',t('appPrompt')],['generator',t('generator')]],prompt,id=>prompt=id),
-      field(data.model,prompt,settings,11),
-      note(bilingual('修改会应用于之后的请求。外部操作仍需确认。','Edits apply to future requests. External actions still require approval.')),
+    const core=disclosure(bilingual('系统指令 · 只读','System prompt · Read only'));
+    core.append(element('pre','',data.system_prompt));
+    const examples={
+      desktop:bilingual('比较订阅时，先列出一年总价和续费日期。','When comparing subscriptions, show annual costs and renewal dates first.'),
+      app:bilingual('核对其他助手的订单时，逐项标出超出预算的费用。','When reviewing another assistant’s order, flag each charge that exceeds my budget.'),
+      generator:bilingual('做旅行应用时，把我的预算和剩余额度放在最上面。','In travel apps, put my budget and remaining balance at the top.')
+    };
+    section.append(
+      element('p','',bilingual('Ulemi 会考虑你的处境，帮你省钱，并核对其他助手的操作是否符合你的要求。','Ulemi considers your circumstances, looks for savings and checks other agents’ work against your instructions.')),
+      core,
+      chooser(bilingual('使用场景','Where to apply'),[['desktop',t('desktop')],['app',t('appPrompt')],['generator',t('generator')]],prompt,id=>prompt=id),
+      field(bilingual('行为指令 · 可编辑','Behavior prompt · Editable'),prompt,settings,9),
+      note(bilingual('可以追加自己的规则，例如「','Try adding a rule like “')+examples[prompt]+bilingual('」','”')),
+      note(bilingual('保存后对新请求生效。行为指令不能修改系统原则或授予权限。','Saved edits apply to future requests. They can’t change system principles or grant permissions.')),
       toolbar(action(t('saveSettings'),save,'primary'),action(t('resetSetting'),()=>{settings[prompt]=data.defaults[prompt];render();})));
     panel.append(section);
   }

@@ -132,9 +132,13 @@ pub(super) async fn get(Extract(state): Extract<State>) -> Json<Value> {
     tools.extend(desk::install_tool(&library::catalog().await.0));
     tools.push(tables::tool());
     tools.extend(settings.tool());
-    Json(
-        json!({"settings":settings,"defaults":Settings::default(),"model":state.model.name,"tools":tools}),
-    )
+    Json(json!({
+        "system_prompt": prompts::system(),
+        "settings": settings,
+        "defaults": Settings::default(),
+        "model": state.model.name,
+        "tools": tools
+    }))
 }
 
 pub(super) async fn save(

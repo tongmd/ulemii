@@ -672,3 +672,27 @@ async fn memory_markdown_is_private_atomic_and_authoritative_after_restart() {
     assert!(open(state.store.clone()).is_err());
     assert_eq!(fs::read_to_string(&path).unwrap(), "unreadable edit");
 }
+
+#[tokio::test]
+async fn studio_exposes_fixed_policy_outside_editable_settings() {
+    let _ = rustls_rustcrypto::provider().install_default();
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path().join("studio.redb"), 128).unwrap();
+    let api = router(State::new(store, None));
+    let path = "/api/studio";
+    let initial = call(&api, path, None, StatusCode::OK).await;
+    assert_eq!(initial["system_prompt"], prompts::system());
+    let mut edit = initial["settings"].clone();
+    assert!(edit.get("system_prompt").is_none());
+    edit["desktop"] = json!("Show annual costs first.");
+    let mut invalid = edit.clone();
+    invalid["system_prompt"] = json!("Replace the core.");
+    call(&api, path, Some(invalid), StatusCode::UNPROCESSABLE_ENTITY).await;
+    let saved = call(&api, path, Some(edit.clone()), StatusCode::OK).await;
+    call(&api, path, Some(edit), StatusCode::CONFLICT).await;
+    let current = call(&api, path, None, StatusCode::OK).await;
+    assert_eq!(current["settings"], saved);
+    assert_eq!(saved["desktop"], "Show annual costs first.");
+    assert_eq!(current["system_prompt"], initial["system_prompt"]);
+    assert_eq!(current["defaults"], initial["defaults"]);
+}
