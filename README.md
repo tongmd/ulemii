@@ -11,8 +11,8 @@
   </a>
   <br />
   <br />
-  <a href="https://github.com/tongmd/ulemi/actions/workflows/ci.yml"><img src="https://github.com/tongmd/ulemi/actions/workflows/ci.yml/badge.svg" alt="CI Status" /></a>
-  <a href="https://github.com/tongmd/ulemi/actions/workflows/mobile.yml"><img src="https://github.com/tongmd/ulemi/actions/workflows/mobile.yml/badge.svg" alt="Mobile Status" /></a>
+  <a href="https://github.com/tongmd/ulemii/actions/workflows/ci.yml"><img src="https://github.com/tongmd/ulemii/actions/workflows/ci.yml/badge.svg" alt="CI Status" /></a>
+  <a href="https://github.com/tongmd/ulemii/actions/workflows/mobile.yml"><img src="https://github.com/tongmd/ulemii/actions/workflows/mobile.yml/badge.svg" alt="Mobile Status" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License" /></a>
   <br />
   <p>
@@ -80,8 +80,8 @@ The model provider receives your request and relevant context, which can include
 **Local** · With Git and stable Rust installed, start the server from a terminal.
 
 ```sh
-git clone https://github.com/tongmd/ulemi.git
-cd ulemi
+git clone https://github.com/tongmd/ulemii.git
+cd ulemii
 mkdir -p "$HOME/.local/share/ulemii"
 cargo run --locked --release --bin ulemi -- serve \
   --db "$HOME/.local/share/ulemii/workspace.redb"
@@ -244,7 +244,7 @@ ULEMI_BIN="$PWD/target/release/ulemi" node --test crates/ulemi-server/tests/work
 
 ## Contributors
 
-[Meet the contributors](https://github.com/tongmd/ulemi/graphs/contributors) or [report a problem](https://github.com/tongmd/ulemi/issues). For a decision that went wrong, include what you asked for, what Ulemii suggested and which constraint it missed. Remove personal details and credentials.
+[Meet the contributors](https://github.com/tongmd/ulemii/graphs/contributors) or [report a problem](https://github.com/tongmd/ulemii/issues). For a decision that went wrong, include what you asked for, what Ulemii suggested and which constraint it missed. Remove personal details and credentials.
 
 ## Citation
 

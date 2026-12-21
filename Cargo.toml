@@ -6,7 +6,7 @@ resolver = "3"
 edition = "2024"
 version = "0.1.0"
 license = "Apache-2.0"
-repository = "https://github.com/tongmd/ulemi"
+repository = "https://github.com/tongmd/ulemii"
 
 [workspace.dependencies]
 arc-swap = "1"

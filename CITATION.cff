@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use Ulemii in your research, please cite the LiveUIBench paper below."
 type: software
 title: "Ulemii"
-repository-code: "https://github.com/tongmd/ulemi"
+repository-code: "https://github.com/tongmd/ulemii"
 url: "https://ulemii.com/"
 authors:
   - family-names: Zhang
