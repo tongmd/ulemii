@@ -669,7 +669,10 @@ struct ConnectionView: View {
 
     private var copy: (title: String, subtitle: String?, submit: String) {
         switch model.step {
-        case .login: return (localText("Hi, I'm Ulemii", "你好，我是 Ulemii"), nil, localText("Sign in", "登录"))
+        case .login:
+            return (localText("Hi, I'm Ulemii", "你好，我是 Ulemii"),
+                    localText("An agent who stands by you.", "只忠于你的利益"),
+                    localText("Sign in", "登录"))
         case .register: return (localText("Create account", "创建账号"), localText("We'll email you a verification code.", "我们会向你的邮箱发送验证码。"), localText("Send code", "发送验证码"))
         case .reset: return (localText("Reset password", "重设密码"), localText("Enter your email to get a reset code.", "输入邮箱以接收重设验证码。"), localText("Send code", "发送验证码"))
         case .verify: return model.resetting

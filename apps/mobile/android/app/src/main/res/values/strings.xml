@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Ulemii</string>
     <string name="login_title">你好，我是 Ulemii</string>
-    <string name="login_welcome">你的随身小助手，登录即可开始</string>
+    <string name="login_welcome">只忠于你的利益</string>
     <string name="brand_mark_description">Ulemii 小熊标志</string>
     <string name="submit">登录 Ulemii</string>
     <string name="retry">重新连接</string>

@@ -16,12 +16,6 @@
     <color name="ulemi_mark_ring">#FFFFFF</color>
     <color name="ulemi_mark_stroke">#EAE4D7</color>
 
-    <!-- Soft mint adaptive launcher icon backdrop -->
-    <color name="ulemi_icon_mint_top">#DDF3D9</color>
-    <color name="ulemi_icon_mint_mid">#C6E8C1</color>
-    <color name="ulemi_icon_mint_bottom">#ABD6AB</color>
-    <color name="ulemi_icon_mint_glow">#52F5FFF2</color>
-
     <!-- Warm linen input field -->
     <color name="ulemi_input_surface">#F7F5EE</color>
     <color name="ulemi_input_surface_focused">#FFFFFF</color>

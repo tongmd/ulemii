@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Ulemii</string>
     <string name="login_title">Hi, I\'m Ulemii</string>
-    <string name="login_welcome">Your personal companion, sign in to begin</string>
+    <string name="login_welcome">An agent who stands by you.</string>
     <string name="brand_mark_description">Ulemii bear mark</string>
     <string name="submit">Sign in to Ulemii</string>
     <string name="retry">Try again</string>
