@@ -3,7 +3,7 @@ const $ = selector => document.querySelector(selector);
 const strings = {
   zh: {
     language:'语言',automatic:'跟随地区',menu:'菜单',close:'关闭',
-    intro:'提个问题、开始任务，或创建一个应用。', apps:'我的应用', archiveTitle:'已归档', expand:'放大', shrink:'还原', library:'已归档', gallery:'桌面', memory:'记忆', search:'搜索应用', manage:'管理', activity:'记录', send:'发送',
+    intro:'我多想一步，你说了算。', apps:'我的应用', archiveTitle:'已归档', expand:'放大', shrink:'还原', library:'已归档', gallery:'桌面', memory:'记忆', search:'搜索应用', manage:'管理', activity:'记录', send:'发送',
     closeDesk:'关闭问答',followup:'继续追问', none:'没有找到应用',
     agent:'助手', ask:'让助手操作当前应用', revise:'修改', change:'描述你想修改的界面或功能',
     working:'正在执行…', generating:'正在生成应用…', starters:'从示例开始', confirmAction:'允许助手执行以下指令吗？', canceled:'已取消',
@@ -16,7 +16,7 @@ const strings = {
   },
   en: {
     language:'Language',automatic:'Automatic',menu:'Menu',close:'Close',
-    intro:'Ask a question, start a task, or build an app.', apps:'My apps', archiveTitle:'Archive', expand:'Expand', shrink:'Restore size', library:'Archive', gallery:'Desktop', memory:'Memory', search:'Search apps', manage:'Manage', activity:'Activity', send:'Send',
+    intro:'I’ll look out for you. You make the call.', apps:'My apps', archiveTitle:'Archive', expand:'Expand', shrink:'Restore size', library:'Archive', gallery:'Desktop', memory:'Memory', search:'Search apps', manage:'Manage', activity:'Activity', send:'Send',
     closeDesk:'Close conversation',followup:'Continue conversation', none:'No apps found',
     agent:'Agent', ask:'Ask a question or give your agent a task', revise:'Edit', change:'Describe what you want to change',
     working:'Working…', generating:'Building your app…', starters:'Start with an example', confirmAction:'Let the agent run this instruction?', canceled:'Canceled',

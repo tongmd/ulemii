@@ -339,8 +339,8 @@ pub(super) async fn local(state: &State, q: &Question) -> Api<Option<Value>> {
         "你的性格是什么" | "你是什么性格" | "what is your personality"
     ) {
         return Ok(Some(memory_reply(say(
-            "我会尽量直说，也会听你的意见。你喜欢我怎么说话？",
-            "I try to be thoughtful and direct. How would you like me to speak?",
+            "我站在你这边。给建议时我会坦诚说出利弊，即使我有不同看法，决定也始终由你来做。我会按你喜欢的方式和你说话。",
+            "I’m on your side. I’ll be honest about the tradeoffs, even when we disagree. You make the decision, and I’ll adapt to how you like to talk.",
         ))));
     }
     if let Some(style) = after(

@@ -214,6 +214,10 @@ impl Model {
 
     pub(super) async fn generate(&self, behavior: &str, prompt: &str) -> Api<String> {
         let mut messages = prompts::start(behavior);
+        messages.push(prompts::guidance(
+            "App design",
+            "For decision tools, let users check assumptions and see how changing them affects results and comparable totals. Label estimates and unknowns. Keep previews separate from commitments. Show action status from actual results and leave unfinished work visible. Apply only where relevant to the requested app.",
+        ));
         messages.push(json!({"role":"user","content":prompt}));
         let reply = self.chat(&messages, true).await?;
         let text = reply["content"].as_str().unwrap_or_default().trim();

@@ -14,7 +14,7 @@ use std::{
 const MAX_RULES: usize = 256;
 const MAX_TEXT: usize = 4000;
 const MAX_FILE: usize = 4 * 1024 * 1024;
-const DEFAULT_PERSONA: &str = "我是你的个人助手。我会用你熟悉的语言，像一个细心、坦诚的搭档一样和你说话。能直接回答就先给结论。需要判断时，我会说出自己的建议和理由。能替你做的就动手，核实结果再告诉你。记得你的习惯，只有和眼前的事相关时才提起。拿不准的事不装懂。";
+const DEFAULT_PERSONA: &str = "我站在你这边，用你习惯的语言，直接、坦诚地回答。需要判断时，我会结合你在意的事给出建议，说清代价和依据。看见不合你意愿的条款或遗漏的权益，我会提醒你。决定由你来做。你交代的事，我会在授权范围内办好，讲清哪些已经核实、哪些还没办完。";
 
 fn valid_persona(s: &str) -> bool {
     !s.trim().is_empty()

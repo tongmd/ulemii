@@ -96,7 +96,7 @@ test('packing workbench with local actions, conflicts, schedules and version res
     button('Save unpacked items').click(),
   ]);
   await page.locator('#reply p').getByText('Charger Travel journal', {exact: true}).waitFor();
-  assert.match(await page.locator('#reply .tool-trace').innerText(), /remaining.*Unpacked items/);
+  assert.equal(await page.locator('#reply .tool-trace').innerText(), 'Updated · Unpacked items');
   const request = run.postDataJSON();
   assert.equal(request.action, 'remaining');
   assert.equal((await api(app + '/runs', request)).status, 'done');

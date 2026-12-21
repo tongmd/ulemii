@@ -62,7 +62,6 @@ function renderNavigation(){
 function initPersonal(){
   for(const [key,zh,en] of [
     ['navChat','对话','Chat'],['navApps','小应用','Apps'],['navTasks','任务','Tasks'],['navPhone','连接手机','Connect phone'],
-    ['intro','今天想做点什么？','What would you like to do today?'],
     ['more','更多','More'],['permissionScope','允许范围','Scope'],
     ['once','仅这次','Just once'],['always','始终允许','Always allow'],['expired','这次请求已过期，请重新提出。','This request has expired. Please ask again.'],
     ['remembered','已记住本次授权，随时可在连接里撤销。','Saved. You can revoke this under Connections.']
@@ -414,8 +413,8 @@ async function bindPhone(pendingKey){
 function welcomePhone(){
   const body=drawer('navPhone'), box=element('div','phone-welcome');
   const unfinished=storedValue('phoneSetup',null);
-  const img=element('img');img.src='/assets/bear.png';img.alt=assistantName;
-  box.append(img,element('h2','',greeting()),element('p','',tr('查日程、排旅行，和我说一声就好。','Tell me about your day or your next trip.')));
+  const img=element('img');img.src=$('.brand-bear img').src;img.alt=assistantName;
+  box.append(img,element('h2','',greeting()),element('p','',tr('短信我来拟，发不发你决定。','I’ll draft the message. You decide whether to send it.')));
   box.append(group(
     rowItem(tr('日历和提醒','Calendar & reminders'),tr('查看日程，写入个人安排和提醒','Read your schedule and add events or reminders')),
     rowItem(tr('联系人','Contacts'),tr('在本机按名字查找','Look up a name on this device')),

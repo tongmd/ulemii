@@ -1,238 +1,251 @@
-# Ulemii
+<div align="center">
+  <img src="assets/bear.png" width="86" alt="Ulemii bear wearing a green scarf" />
+  <h1>Ulemii</h1>
+  <p><b>An agent who stands by you.</b></p>
+  <p>Ulemii answers to you alone. Available on web, iOS and Android.</p>
+  <a href="https://app.ulemii.com/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/readme/open-dark.svg">
+      <img alt="Open Ulemii" src="assets/readme/open-light.svg" height="44">
+    </picture>
+  </a>
+  <br />
+  <br />
+  <a href="https://github.com/tongmd/ulemi/actions/workflows/ci.yml"><img src="https://github.com/tongmd/ulemi/actions/workflows/ci.yml/badge.svg" alt="CI Status" /></a>
+  <a href="https://github.com/tongmd/ulemi/actions/workflows/mobile.yml"><img src="https://github.com/tongmd/ulemi/actions/workflows/mobile.yml/badge.svg" alt="Mobile Status" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License" /></a>
+  <br />
+  <p>
+    <a href="https://ulemii.com/">Website</a> •
+    <a href="https://app.ulemii.com/ulemii.apk">Android APK</a> •
+    <a href="https://docs.google.com/forms/d/e/1FAIpQLSckrULbwm5t1j0UiV7KwVIUwq2-qsMnI4pkikL7Ii1J6K55QA/viewform">Request access</a>
+  </p>
+  <p>
+    <a href="#quick-start">Quick start</a> •
+    <a href="#installation">Installation</a> •
+    English · <a href="#简体中文">简体中文</a>
+  </p>
+</div>
 
-![Ulemii](assets/ulemii.jpg)
+<p align="center">
+  <img src="assets/readme/chat.png" width="38%" alt="Ulemii remembers a checked bag, then recommends a different fare for a carry-on trip.">
+  <img src="assets/readme/fare.gif" width="38%" alt="A Ulemii app recalculates the total for each fare when you toggle the bag or edit prices.">
+</p>
+<p align="center"><em>Ask once in chat. Turn the same decision into an app you can use again.</em></p>
 
-[Ulemii](https://ulemii.com/) 是一个 Rust 个人智能体工作区。你可以直接问问题、交代任务，或把需要反复使用的流程做成应用。网页、Android 和 iOS 使用同一登录方式就能打开同一个工作区。桌面快捷方式只保存入口，应用和记录都留在 Ulemii。
+## Why Ulemii?
 
-## 使用操作台
+A booking agent offers the lowest fare. A shop offers a discount. Another assistant offers to send a reply. **Who checks whether the offer is good for you?**
 
-1. 在桌面输入“比较北京和上海现在的气温”，可直接看到答复、来源和工具执行记录。继续输入可以追问。关闭问答后可在左上角的“记录”里找回。要创建应用，直接说“做个羽毛球双人记分牌，点左右两边就加分，可以撤销，21 分制，三局两胜”。
-2. 在应用中心单击图标打开应用，拖动图标调整顺序。按 `/` 搜索，按回车打开第一项。在电脑上可放大应用窗口。
-3. 打开应用后，底部输入框默认用于给智能体下指令。输入“勾选护照，把还没打包的东西存成一条笔记”，智能体就能读取清单、更新勾选状态并保存笔记。
-4. 要改功能，直接在当前应用里告诉助手遇到了什么问题，比如“每次组会都要先删旧资料，能按场次分开保存吗？”也可以切换到修改模式明确要求改版。生成期间可以继续发需求。同一应用按顺序处理，切走后暂停发送，回来再继续。还在排队的内容保存在当前页面，刷新或退出会清空。
+[**Your context**](https://ulemii.com/#principles) · You usually check a bag on the way home. The &#36;189 fare costs &#36;244 after the &#36;55 bag fee. Standard includes the bag for &#36;209, saving you **&#36;35**. Traveling with a free carry-on this time? Basic saves **&#36;20**. Your usual preference stays intact.
 
-新生成的 HTML 应用在交付前实现所有可见控件，并在隔离浏览器里检查主要操作。校验器核对测试中触发的账号工具和参数，使用离线空列表，不读取真实账号。普通输入、翻页和筛选继续使用已有逻辑。手写应用的可选按钮或选择框可以用稳定的 ID 和 `data-ulemi-feature` 标记，首次触发时由 Ulemii 生成实现。浏览器必须操作同一个控件并验证可见结果，验证通过才发布新版本。连续两次点击同一个无响应的普通按钮时，Ulemii 可以提示补全功能。判断时不上传键入内容。
+[**Your money**](https://ulemii.com/#examples) · A shop offers 20% off a &#36;200 pair of earbuds. You show Ulemii an earlier support email promising a free replacement if the left earbud fails again. It helps you claim that replacement before you spend **&#36;160**.
 
-应用版本、填写内容、清单状态、笔记和智能体操作历史都会保存在服务端。打开“记录”可查看笔记、答复和各次工具调用的执行结果。左上角菜单可查看跨应用的最近记录。
+[**Your call**](https://ulemii.com/#review) · You asked for a quote on a lower internet bill. Another assistant drafted an acceptance of a **24-month contract**. Ulemii flags the added commitment and suggests a reply you can review.
 
-自定义应用默认使用沙盒内的 HTML、CSS 和 JavaScript。计分、计算和编辑在设备上即时执行，记录由 Rust 服务保存。模型为新应用同时生成操作检查，Ulemii 会在临时浏览器中测试页面和操作，发现问题后尝试修复。检查数据不会写入工作区。
+> Please quote the total monthly cost, including fees, and tell me how long the rate lasts. Please leave my plan unchanged.
 
-在手机上选择 **连接手机**，按系统提示设置日历、联系人和提醒权限。可以跳过，也可以在 **连接** 中撤销。查空闲和找联系人在本机执行。短信由你在系统编辑器核对并发送。网页传给手机的是待打开的草稿，24 小时内可领取一次。
+The [system prompt](crates/ulemi-server/src/api/prompts.rs) puts your interests first across chat, app generation and app actions. It asks Ulemii to challenge a recommendation when the evidence calls for it, respect your decision and distinguish a proposal from a completed action.
 
-点底部的 **＋** 进入应用中心，也可以说“做一个能自动规划旅行的应用”。
+## Features
 
-- **旅行规划** 根据出发地、目的地、日期、预算和偏好规划路线，保存行程和费用估算。请在预订前核实价格与开放时间。
-- **论文追踪** 把公开关键词发给 Crossref，查找近 30 天的论文并保留 DOI 链接。说“每天早上八点追踪 multimodal reasoning 新论文”，确认主题和时间。每条任务分别保存搜索词、时区和已读状态。临时搜索不改变定时任务。
-- **唱片小屋** 首次点击播放后自动连播，可以选择循环、随机或播完停止。重新打开后需重新选择本机歌曲。
-
-- **出行清单**。勾选护照，点击“保存未装箱物品”。Rust 会筛选、去重、排序并写入笔记，不调用模型。你也可以输入“帮我保存未装箱物品”，智能体可调用同一动作。
-- **科研卡片台**。粘贴论文摘要，选中一段并点“保存选中原文”。点“生成并保存研究卡片”会请模型分析整段原文，再将卡片和笔记一起保存。
-
-最小化会保留当前窗口、草稿和选区。关闭窗口会释放该页面。后台任务可以继续运行，回到应用或刷新后可查看进度并停止。停止只影响未执行的步骤。服务重启时未完成的任务会标为中断，请在“记录”中检查已提交的修改。同一版本发生编辑冲突时可选择本地或服务端的值。如果另一台设备更新了应用，请先保留当前草稿，再按提示载入新版。
-
-**管理** 中可以查看应用动作及工具权限，预览历史版本或将旧定义恢复为新版本。恢复不会回滚记录和笔记。修改应用后，旧的定时计划失效。确认新动作后再添加计划。每日和每周任务按选定时区的本地钟点执行。离线错过多个周期时只补最近一次。需要手动选择内容的动作无法定时执行。纯检索的论文追踪失败或中断后，可在任务详情重新检索一次，不改变下次运行时间。
-
-## 对话服务
-
-之前已连接其他对话服务的工作区会继续使用原来的服务。可以在「连接」里核对接收对话的域名并断开连接，之后新的对话由默认服务处理。
-
-## 连接账号
-
-在左上角菜单打开“连接”，按服务选择账号，确认后再提问。选择“断开”可停止后续访问。账号工具默认关闭。GitHub 可查仓库、议题、拉取请求、提交和工作流。Google 可查云端硬盘、文档、表格、幻灯片、日历、任务、邮件、联系人和 Chat。服务可用性取决于授权范围及对应 API 是否启用。
-
-第一次执行写入时核对目标账号和参数。部分操作可选“仅这次”或“始终允许”。后者限于该账号、连接、操作和目标，可在连接详情中撤销。普通公开发布逐次确认，已批准的日记计划按下方规则运行。小应用的固定动作可单独授权，换版本后重新核对。确认在 15 分钟内有效，同一提案最多执行一次。超时后先到对应服务核实。应用和主聊天共用工作区连接。应用内输入框可以直接调用主聊天的工具。点击应用按钮也可以读取已授权的服务，缺少连接时会出现授权卡片。
-
-如果工作区接入了公开日记站，可以让助手生成一个能预览全文、每天定时发布的应用。点预览只写草稿。核对正文、站点、作者和时区后开启计划，首次立即提交，次日起按指定钟点执行。在“任务”里可以暂停或删除。发布只在指定作者目录按日期新增文章，不覆盖已有文件。写作模型只接收日期、公开笔名、文风和当天的活动统计，不读取聊天原文。预览与上传使用同一份当日稿。
-
-服务器管理员可以在指定工作区的 `<数据库路径>.publisher.json` 中配置 `repository`（GitHub 的 `owner/repo`）、`url`（网站的 HTTPS 来源）、`author`（作者目录）、`time_zone`（IANA 时区）和 `style`（公开写作风格）。启动时读取。服务进程通过已登录的 `gh` 在仓库的 `main` 分支创建 Jekyll 文章。应用和模型无法指定仓库路径或读取 GitHub 凭据。
-
-通过 OAuth 连接 Google Drive 后，应用可分别用 `drive_pdfs` 查找 PDF，用 `drive_presentations` 查找幻灯片。每页最多 50 份，翻页时保留原筛选条件。用户点击文件时，应用可调用 `window.ulemi.openFile(id)`。Ulemii 使用当前账号读取 Google 幻灯片、PPT、PPTX 或 PDF，在应用内按页预览。手机先获取预览编号，再查询处理进度，第一页可以显示后才向应用返回成功。服务端限制文件为 64 MiB。预览仅在配有 LibreOffice 和 Homebrew Poppler 的 macOS 服务端启用。临时文件在关闭预览或 10 分钟后清理。
-
-仅在自己的工作区开启个人连接。拥有原工作区密码的人都可以访问服务器上可选的账号。新注册账号无法使用主机的私人连接、记忆或自定义 MCP 服务。用服务器的运行用户执行 `gh auth login` 和 `gog auth add 账号` 后，在服务启动环境设置 `ULEMI_CONNECTIONS=1`，并确保 `PATH` 能找到所用命令。密钥留在服务器上。查询结果会发给模型，答复会保存在工作区。
-
-## 个人助手
-
-直接告诉 Ulemii 你想怎么做。比如「以后订机票优先直飞」「以后回答短一点」「把你的昵称改成小熊」。你也可以改口说「以后回答详细一点」。说「这次简单说」只影响当次对话。
-
-在「记忆」中可以查看或忘掉单条偏好，也可以暂停学习和使用这些偏好。想换做法时，直接在对话里说就行。偏好不会替你授权账号访问或确认购买。
-
-每个工作区的记忆文件位于 `<数据库路径>.agent/MEMORY.md`。备份和挂载需包含整个数据目录。
-
-说「查看连接状态」或「连接 Google Drive」可在对话卡片里管理账号、手机权限和扩展。卡片从当前设备和服务重新读取状态，查看本身不会授权。
-
-## 本地运行
-
-安装稳定版 Rust，在仓库根目录执行以下命令。需要模型生成应用或执行指令时，先在启动服务的终端设置 `OPENAI_API_KEY`。
-
-```sh
-cargo build --locked --release --bin ulemi
-./target/release/ulemi serve
-```
-
-在浏览器中打开 [本地操作台](http://127.0.0.1:19620)。密钥只需在服务端配置。桌面会发送本轮指令、可用应用摘要、客户端时间和最多四轮追问上下文。应用内智能体会向模型服务发送本轮指令、当前应用的动作、选区、最近三轮对话和本轮工具结果。带分析步骤的动作会发送该步骤的输入。生成或修改应用时会发送应用需求、启用的项目偏好和待修改的应用定义。
-
-| 环境变量 | 用途 | 默认值 |
-| --- | --- | --- |
-| `OPENAI_API_KEY` | 模型服务密钥 | 未设置 |
-| `OPENAI_BASE_URL` | 模型服务地址 | `https://api.openai.com/v1` |
-| `ULEMI_BROWSER_CHECKS` | 设为 `required` 时，新建、修改、恢复都必须通过隔离浏览器检查 | 未设置 |
-| `ULEMI_MODEL` | 问答、生成应用和执行指令使用的模型 | `gpt-6.3-astra` |
-| `ULEMI_CONNECTIONS` | 设为 `1` 启用账号选择 | 关闭 |
-| `ULEMI_APK_PATH` | 提供已签名的 Android 安装包 | 未设置 |
-| `ULEMI_MCP_SERVERS` | MCP 服务配置，JSON 数组 | 仅内置日期工具，默认断开 |
-| `FIRECRAWL_API_KEY` | 提供额外的网页检索和正文提取服务 | 未设置时使用 Keenable |
-
-实时问答需要模型服务支持 Responses API 的 `web_search`。天气、汇率、公开仓库与论文元数据分别来自 Open-Meteo、Frankfurter、GitHub 和 Crossref。仅用公开信息发起查询。
-
-浏览器检查需要 Node.js、Playwright 和 Chromium 或 Chrome。可运行 `npm install --prefix "$HOME/.ulemi/browser" playwright@1.59.1`，设置 `NODE_PATH="$HOME/.ulemi/browser/node_modules"`。检查期间网络隔离，工具使用模拟回执。未开启强制模式时，A2UI 做组件及动作校验，模型生成的 HTML 交互用例需要可用的隔离浏览器。其他 HTML 在缺少浏览器时检查脚本语法，缺少 Node.js 时只做静态检查。
-
-每个数据库对应一个工作区，默认文件是工作目录下的 `ulemi.redb`。通过 `serve --db 路径` 指定文件，使用 `--host` 和 `--port` 修改监听地址。
-
-监听非回环地址前必须设置 `ULEMI_TOKEN`，远程访问请使用 HTTPS。浏览器登录时用户名可填任意非空值，密码为该令牌。API 客户端可使用 Bearer 令牌。
-
-### 多账号登录
-
-将 `ULEMI_PUBLIC_ORIGIN` 设为公开 HTTPS 站点的源地址，如 `https://app.ulemii.com`，同时设置 `ULEMI_TOKEN` 作为原工作区密码。反向代理应透传 Authorization、Cookie、Set-Cookie 和重定向，覆盖 X-Real-IP 为可信客户端地址。登录页会自动展示已配置的方式。
-
-| 入口 | 服务端配置 | 回调路径 |
-| --- | --- | --- |
-| Google 登录 | `ULEMI_GOOGLE_CLIENT_ID` 和 `ULEMI_GOOGLE_CLIENT_SECRET` | `/auth/google/callback` |
-| Google 工具连接 | `ULEMI_GOOGLE_AGENT_CLIENT_ID` 和 `ULEMI_GOOGLE_AGENT_CLIENT_SECRET` | `/auth/google/callback` |
-| GitHub | `ULEMI_GITHUB_CLIENT_ID` 和 `ULEMI_GITHUB_CLIENT_SECRET` | `/auth/github/callback` |
-| 邮箱和密码 | `ULEMI_MAILER` 指向发信程序的绝对路径。程序从标准输入读取一行含 `to` 和 `code` 的 JSON，发信成功后以 0 退出 | 注册或重设密码时，在发起操作的 App 或网页输入六位验证码，五分钟内有效 |
-
-同时启用 Google 登录和工具连接时，请创建两个独立的 Web OAuth 客户端，分别登记同一个回调地址，例如 `https://app.ulemii.com/auth/google/callback`。登录客户端只用于身份验证，工具客户端用于连接和续期。工具客户端的 ID 或密钥缺失、与登录客户端重复时，Google 工具连接会关闭。两种功能可以单独启用。
-
-如需只允许一个邮箱注册，设置 `ULEMI_REGISTRATION_EMAIL` 和 `ULEMI_PUBLIC_ORIGIN`，并配置 `ULEMI_MAILER`。指定邮箱须通过验证码注册并设置密码。Google 或 GitHub 账号须先在工作区内绑定，直接用未绑定的第三方账号登录不会创建工作区。已有账号仍可登录或重设密码。
-
-`ULEMI_REGISTRATION_EMAIL` 忽略首尾空格及 ASCII 大小写。未设置时开放注册。设置为空值、无效邮箱、多个邮箱，或未同时设置 `ULEMI_PUBLIC_ORIGIN` 时，服务将拒绝启动。可选的 `ULEMI_SIGNIN_EMAILS` 用逗号分隔允许使用邮箱登录和接收验证码的地址。若同时使用两项限制，须将指定的注册邮箱列入该名单。
-
-对话框和「创建应用」支持语音输入。点麦克风说话，听写结果会插入光标位置或替换选中的文字，确认后手动发送。iPhone 优先使用本机识别，安卓调用系统听写，网页版需要浏览器提供语音识别。设备或浏览器可能将语音交给系统服务识别。Ulemii 服务端不接收听写音频。
-
-注册成功后工作区自动创建。使用邮箱和密码登录后，打开「连接 → 登录方式」即可绑定多个 Google 或 GitHub 账号。先验证 Ulemii 密码，选中第三方账号并确认绑定，以后用任一已绑定的账号登录都能回到这个工作区。已经独立使用过的账号不能再绑定，同名邮箱不会自动合并。解绑会使该登录方式签发的会话失效。登录不授予读取网盘、日历或仓库的权限。登录会话有效期 30 天。各工作区有独立的应用、记录、模型密钥和定时任务。备份时一并保管数据库旁的 `.accounts` 文件和 `.workspaces` 目录。
-
-新用户使用默认模型时，按 UTC 自然日限制上游请求次数。每个用户默认 30 次，所有新用户合计 300 次，同时最多 4 个请求。一次问答可能包含多次工具调用和模型请求。可通过 `ULEMI_GUEST_DAILY_REQUESTS`、`ULEMI_GUEST_GLOBAL_DAILY_REQUESTS` 和 `ULEMI_GUEST_CONCURRENCY` 调整。默认每次回复上限为 4096 个 token，生成应用等 JSON 请求上限为 8192。设置 `ULEMI_GUEST_MAX_OUTPUT_TOKENS` 可统一限制。原工作区和自带 API 独立计量。
-
-## 应用接口
-
-| 请求 | 用途 |
+| | What you can do |
 | --- | --- |
-| `POST /api/desk` | 传入 `request_id`、`prompt`，追问可附 `parent_id`，应用内对话附 `focus: {id, version}` |
-| `GET /api/desk` | 最近 150 个回答。追加 `/{id}` 可查任务状态 |
-| `POST /api/desk/{id}/confirm` | 传入布尔值 `confirmed`，确认或取消写入提案 |
-| `GET /api/connections` | 查看账号和工具。向 `/{id}` 发送 PUT，传入新 `account` 和旧 `expected` |
-| GET /api/schedules | 查看工作区任务和未读的执行结果 |
-| GET / POST /api/phone | 查看已连接设备，绑定或断开设备，传递、撤回或领取草稿 |
-| `GET /api/library` | 列出可安装模板。将选定的 `id` 作为 `demo` 提交给应用创建接口 |
-| POST /api/library/{id}/open | 添加或打开同一小程序，并发首次打开复用同一任务 |
-| GET /mini/{id}/ | 直达指定应用，沿用工作区登录验证 |
-| GET /api/overview | 查看应用记录大小、权限和活动任务 |
-| GET /api/apps/{id}/history.gitstream | 导出 Git fast-import 格式的定义历史 |
-| POST /api/experiments，GET /api/experiments/{id} | 运行指令对照实验，按请求 ID 查询结果 |
-| GET / PUT /api/memory | 查看偏好。仅允许切换学习或删除指定偏好 |
-| GET /api/mcp，PUT /api/mcp/{id} | 列出服务并通过 enabled、expected 切换连接 |
-| GET /api/traces/{id} | 按回执的 trace_id 读取详情 |
-| `GET /api/apps` | 列出应用 |
-| `GET /api/activity` | 查看最近 40 条应用操作记录 |
-| `GET /api/apps/{id}` | 读取指定应用及版本 |
-| `POST /api/apps` | 提交 `prompt` 和 `request_id` 创建应用 |
-| `POST /api/apps/{id}/revise` | 提交 `request_id`、`expected_version` 和修改指令 `prompt`，也可用 RFC 6902 格式的 `patch` 代替指令 |
-| `GET /api/jobs/{id}/events` | 用创建或修改任务返回的任务 ID 订阅进度 |
-| `POST /api/apps/{id}/ai` | 让智能体操作当前应用 |
-| `POST /api/apps/{id}/tools` | 前台应用通过 `window.ulemi.tool(name, args)` 读取服务，请求包含 `version`、`name` 和 `args`。需要确认的操作可用 `window.ulemi.request(prompt)` 填入对话框 |
-| `POST /api/apps/{id}/runs` | 提交后台任务，传 `prompt` 或动作名 `action`、`context`、`request_id` 和 `expected_version` |
-| `GET /api/runs/events` | 订阅工作区各应用的运行快照与进度 |
-| `GET /api/apps/{id}/runs/{run}` | 查询回执。向同一路径追加 `/stop` 发起 POST 可停止任务 |
-| `GET /api/apps/{id}/versions` | 查看版本。追加 `/{version}` 读取旧定义 |
-| `POST /api/apps/{id}/rollback` | 提交 `version`、`expected_version` 和 `request_id` 恢复旧定义 |
-| `GET /api/apps/{id}/schedules` | 查看计划。POST 提交 `action`、`first_at`、`interval_ms`、`expected_version`、`request_id` 和 `confirmed: true`，时间均为毫秒 |
-| `PUT /api/apps/{id}/schedules/{schedule}` | 通过 `enabled` 暂停或恢复。DELETE 删除计划 |
+| [Chat](crates/ulemi-server/src/api/desk.rs) | Ask a question, check another agent’s work or get an interactive checklist in the conversation. |
+| [Memory](crates/ulemi-server/src/api/memory.rs) | Give your agent a name. Review a preference, correct it, forget it or pause learning. |
+| [Mini apps](web/library/) | Open a packing list, plan a trip or track new papers. Pin a favorite to your home screen. |
+| [Custom apps](crates/ulemi-server/src/api/versions.rs) | Describe a tool, try it and ask for changes. Restore an earlier version while keeping your records. |
+| [Connections](crates/ulemi-server/src/api/connections.rs) | Connect Drive, Calendar or GitHub. Chat and apps share the connections you authorize. |
+| [Permissions](crates/ulemi-server/src/api/grants.rs) | Review proposed changes, remember a permission within its scope and revoke it later. |
+| [Tasks](crates/ulemi-server/src/api/schedules.rs) | Set a schedule for Paper watch. It sends your keywords to Crossref and tracks results it has seen. |
+| [Mobile](apps/mobile/) | Dictate a request, unlock a saved session with biometrics or review a message draft on your phone. |
 
-每轮指令使用新的 `request_id`。以下是发给 `POST /api/apps/{id}/ai` 的请求体。
+## Supported models
 
-```json
-{"prompt":"把清单中尚未勾选的项目保存为一条笔记","request_id":"packing-001"}
-```
+Ulemii runs a Rust server with an embedded web interface. The built-in packing list works without a model. For chat and app generation, use a model that supports tool calls and structured JSON output.
 
-响应中的 `answer` 是智能体的答复。`tools` 数组中每项的 `name` 和 `ok` 分别表示调用的工具和执行是否成功。
+| [Model configuration](crates/ulemi-server/src/api/agent.rs) | API used |
+| --- | --- |
+| Server default | Responses for tool calls and Chat Completions for app generation |
+| [Custom provider](crates/ulemi-server/src/api/provider.rs) | An OpenAI-compatible HTTPS endpoint using either Responses or Chat Completions |
 
-- `get_app_state` 和 `set_field` 读取或更新当前应用的输入框和清单状态。每轮先读取字段，写入时校验应用版本和旧值。
-- `list_notes`、`read_note` 和 `save_note` 列出、读取或保存当前应用的笔记。单次最多列出 100 条。
-- `fetch_page` 只读取你在本轮指令中提供的公开网页。它不跟随重定向，单次最多读取 256 KiB。
+The model provider receives your request and relevant context, which can include app content and connected tool results. Keep API keys on the server.
 
-`agent.instructions` 和 `agent.tools` 描述应用本地动作的工作范围与工具。工作区的连接授权由个人助手统一管理。`actions` 中的每个动作包含 `id`、`label` 和最多 12 个步骤。以下片段适用于有 `items` 清单的 A2UI 应用。
+## Installation
 
-```json
-{
-  "agent":{"tools":["get_app_state","save_note"]},
-  "actions":[{"id":"remaining","label":"保存待办","steps":[
-    {"op":"unchecked","field":"items"},{"op":"dedup"},{"op":"sort"},{"op":"save_note","title":"待办"}
-  ]}]
-}
-```
+**Hosted** · [Sign in](https://app.ulemii.com/) with an existing account or [apply for the trial](https://docs.google.com/forms/d/e/1FAIpQLSckrULbwm5t1j0UiV7KwVIUwq2-qsMnI4pkikL7Ii1J6K55QA/viewform). New registrations are restricted. The [Android APK](https://app.ulemii.com/ulemii.apk) and [iOS project](apps/mobile/ios/) use the hosted workspace.
 
-A2UI 的按钮用 `props.action` 绑定动作 ID。HTML 可调用 `window.ulemi.setContext({page, selected})` 更新页面和选区，`await window.ulemi.run(id, context)` 返回结果文本。输入和输出对应本应用的 localStorage 键，监听 `storage` 事件可接收更新。动作内的 `fetch_page` 使用声明的固定网址，`analyze` 调用模型，写入前会校验输入与输出的旧值。
-
-## 个性化和外部服务
-
-Ulemii 会结合获准使用的上下文，考虑实际总价与省钱机会，并对照用户的授权核查其他助手的操作和结果。服务端维护这些原则。旧工作区保留原有行为设置和已启用的技能。新的长期偏好来自用户本人的对话。公开搜索只接收公开查询，之后由助手结合个人偏好整理结果。
-
-管理员可在服务启动环境配置最多 4 个外部服务，每个服务最多 8 个工具。例如以下配置只允许一个工具。凭据通过对应的环境变量传入，远程服务使用 HTTPS。
+**Local** · With Git and stable Rust installed, start the server from a terminal.
 
 ```sh
-export ULEMI_MCP_SERVERS='[{"id":"office","label":"Office","url":"https://mcp.example.org/mcp","token_env":"ULEMI_MCP_OFFICE_TOKEN","tools":["search"]}]'
+git clone https://github.com/tongmd/ulemi.git
+cd ulemi
+mkdir -p "$HOME/.local/share/ulemii"
+cargo run --locked --release --bin ulemi -- serve \
+  --db "$HOME/.local/share/ulemii/workspace.redb"
 ```
 
-桌面默认直接回答。点 **协作** 后，两位助手分别起草和核查，再汇总答复。
+## Quick start
 
-## 管理应用
+### Try a built-in app
 
-在桌面点 **新建**，描述需求或从应用中心选择模板。搜索支持名称、模板和多个关键词。每页显示 48 个应用，支持跳页，置顶应用优先。可按桌面顺序、最近更新或名称排序。
+Open [127.0.0.1:19620](http://127.0.0.1:19620/) and choose **+ → Mini apps → Trip Packing**. Check **Passport** and tap **Save unpacked items**. Ulemii saves a note containing **Charger** and **Travel journal**. This runs locally without a key or account.
 
-点图标旁的 **…** 可以打开、改名、置顶、归档或删除。重命名会保留数据和已有定时任务。点 **多选** 后可以跨页选择，每批最多归档或恢复 500 个。归档后在 **已归档** 找回。永久删除需逐个确认，确认后会清除该应用的记录、版本、布局和定时任务，保留工作区会话与诊断记录。若其他窗口已修改选中的应用，整批操作会停止并刷新列表。
+<p align="center">
+  <img src="assets/readme/library.png" width="35%" alt="Mini apps in the Ulemii library, including Trip Packing and Paper watch.">
+  <img src="assets/readme/remaining.png" width="35%" alt="Trip Packing with Passport checked and a note listing the two items left to pack.">
+</p>
 
-## 应用中心和桌面快捷方式
+### Connect a model
 
-点击底部 **＋** 或菜单中的 **应用中心**，按分类或关键词查找应用。已添加的应用点击后直接打开，未添加的应用点击后创建并加入工作区。网页与 Android 共用同一份定义、数据和助手。
+Stop the server and set these variables in the same terminal. Use a model ID available on your account.
 
-在应用右上角点 **管理 → 添加到桌面**。
+```sh
+export OPENAI_API_KEY='your-api-key'
+export OPENAI_BASE_URL='https://api.openai.com/v1'
+export ULEMI_MODEL='your-model-id'
+```
 
-- 安卓客户端会调起系统确认弹窗。确认后可从手机主屏幕直接打开应用。桌面不支持固定快捷方式时会显示提示。
-- 网页端会打开应用直达页。浏览器提供安装选项时可点 **安装**。在 iOS 或 iPadOS 上，用 Safari 打开直达链接，点 **分享 → 添加到主屏幕**。
-- 电脑端可点 **下载快捷方式**。macOS 下载 .webloc 文件，其他桌面系统下载 .url 文件。快捷方式不含密码，进入工作区需要登录。
+Generated HTML apps use browser checks. With Node.js and npm installed, set up Playwright and restart the server from the repository root.
 
-在「连接」里管理外部服务，在「任务」里查看进度。
+```sh
+npm install --prefix "$HOME/.ulemi/browser" playwright@1.59.1
+export NODE_PATH="$HOME/.ulemi/browser/node_modules"
+"$NODE_PATH/.bin/playwright" install chromium --only-shell
+./target/release/ulemi serve --db "$HOME/.local/share/ulemii/workspace.redb"
+```
 
-**录屏与剪辑** 的录屏与视频下载限支持屏幕捕获和媒体录制的网页浏览器。录屏时在系统弹窗中选择窗口或屏幕，只录制画面。单次录屏最长两分钟，视频导出上限为 64 MiB。媒体原文件留在设备上，工作区保存编辑参数。
+### Build your own app
 
-需要润色时，直接发“把这段文字改得自然些，保留所有数据”并附上原文。要找历史内容，可以说“帮我找之前讨论北京天气的对话”。搜索范围为最近 150 条已完成的工作区问答。
+Choose **+ → Create app**. To try the comparison shown above, ask Ulemii to build a fare calculator.
 
-要做分组统计，可以在问题下一行粘贴第一行为列名的 CSV 或制表符分隔表格，或指定一个 Google Sheets 区域。例如“按部门汇总金额，告诉我各部门缺了几笔”。助手按需读取数据分析参考，Rust 直接从原始表格计算。空单元格单独计数，遇到截断表格会要求缩小范围。
+> Make a phone-sized fare calculator for SFO to JFK. Basic is &#36;189 plus &#36;55 for a checked bag. Standard is &#36;209 with the bag included. Let me edit all three prices and toggle “Check a bag”. Show both totals and how much I save.
 
-## 移动端
+Open the app, toggle the bag, then ask for a change in the same app.
 
-界面根据设备语言、地区和时区选择中文或英文。在菜单的“语言”中可手动选择，或切回“跟随地区”。用户输入的内容保留原文。iPhone 可以直接在 Safari 中打开 [个人工作区](https://app.ulemii.com)。
+> Add a seat selection fee for each fare. Keep my bag toggle.
 
-已有账号可直接用邮箱和密码登录。新用户在「创建账号」中验证邮箱并设置密码。启用单邮箱注册限制后，只有指定邮箱可以创建账号。忘记密码时可以通过邮箱重设，重设后其他会话将失效。使用原工作区时可输入工作区密码或三分钟内有效的一次性登录码。
+## 简体中文
 
-使用已绑定的 Google 或 GitHub 账号登录时，在手机上选择账号，通过系统浏览器授权并自动返回 Ulemii。要使用 Google 云端硬盘或访问 GitHub 仓库，再到「连接」选择相应服务并核对授权范围。断开连接也在这里操作。
+**Ulemii 是你的个人智能体，只忠于你的利益。** 它会记住你在意的事，帮你检查别人的建议，把决定权留给你。
 
-登录后可以在「连接」中为当前设备开启面容 ID、触控 ID 或 Android 强生物识别解锁。iOS 钥匙串或 Android Keystore 保护设备会话。重新打开或从后台返回时由系统验证身份。会话过期后需重新登录。
+- [机票](https://ulemii.com/#principles) · 你回家通常要托运行李。189 美元的基础票加上托运费要 244 美元，买 209 美元的标准票能省 35 美元。这次只带免费随身行李，换回基础票又能省 20 美元。
+- [耳机](https://ulemii.com/#examples) · 左耳机又坏了。比起花 160 美元买打折新品，先拿客服的承诺申请免费换新。
+- [宽带](https://ulemii.com/#review) · 你只想询价，另一个助手却在草稿里接受了两年合约。Ulemii 会指出多出来的承诺，帮你把草稿改成只询价。
 
-仅在服务端配置 `ULEMI_APK_PATH` 后，才可通过 `/ulemii.apk` 下载已签名的 Android 安装包。应用包名为 `dev.ulemi.android`，要求 Android 8.0 及以上版本和可用的系统 WebView。可以在其他应用中分享文本到 Ulemii，编辑后再发送。左上角菜单可退出登录。
+平时直接问，反复要用的功能可以让它做成小应用。比如让它做个机票比价器，勾选托运就重算总价。下次打开同一个应用，告诉它「把选座费也加进去」，就能接着改。
 
-在 `apps/mobile/android` 下使用 JDK 17 和 Android SDK 35 运行 `./gradlew assembleDebug assembleRelease lintDebug`。调试包位于 `app/build/outputs/apk/debug/`。发布前用私有签名密钥签名并执行 `apksigner verify`。以后更新需使用同一签名。
+[登录工作台](https://app.ulemii.com/)目前仅限已有账号和获准注册的用户。也可以按[本地安装](#installation)的命令启动，打开[工作台](http://127.0.0.1:19620/)，点 **＋ → 应用中心 → 出行清单**。勾选 **护照**，点 **保存未装箱物品**，就能得到一条列有充电器和旅行手账的笔记。此操作无需模型密钥。对话和生成应用需要先[连接模型](#connect-a-model)。
 
-- iOS 需要完整的 Xcode。打开 `apps/mobile/ios/LiveUI.xcodeproj`，选择 `LiveUI` 方案。真机运行需配置开发团队和签名。
+## Development
 
-## 验证
+<details>
+<summary><strong>How an app works</strong></summary>
+
+A question can end with an answer, a table or an interactive checklist in chat. When you ask for a reusable app, the server creates a versioned definition. An app can use a component tree with named actions or sandboxed HTML, CSS and JavaScript. For example, Trip Packing runs a fixed action, while **Research Card Workbench** can ask a model to extract findings from a paper.
+
+The server checks generated interactions in an isolated browser and can ask the model to repair a failed check. Validation uses simulated tool results. Set `ULEMI_BROWSER_CHECKS=required` to require browser validation for every new, revised or restored app.
+
+**Manage** lets you inspect versions and restore an earlier definition. Your notes and records keep their current values. Review schedules after a revision because they refer to an approved version.
+
+| Area | Source |
+| --- | --- |
+| App definitions, validation and built-in examples | [ulemi-core](crates/ulemi-core/src/lib.rs) |
+| HTTP routes, generation and version history | [Server](crates/ulemi-server/src/api.rs), [version checks](crates/ulemi-server/src/api/versions.rs) |
+| Storage and tools | [ulemi-store](crates/ulemi-store/src/lib.rs), [ulemi-tools](crates/ulemi-tools/src/lib.rs) |
+| Web workspace, app bridge and templates | [Web UI](web/), [runtime](web/runtime.js), [mini apps](web/library/) |
+| Memory, permissions and scheduled actions | [Memory](crates/ulemi-server/src/api/memory.rs), [grants](crates/ulemi-server/src/api/grants.rs), [schedules](crates/ulemi-server/src/api/schedules.rs) |
+
+</details>
+
+<details>
+<summary><strong>Try the HTTP API</strong></summary>
+
+With the local server running, open the built-in packing list from a second terminal.
+
+```sh
+base=http://127.0.0.1:19620
+curl -fsS "$base/health"
+curl -fsS -H 'Content-Type: application/json' \
+  -d '{"request_id":"readme-packing-001","locale":"en"}' \
+  "$base/api/library/packing/open"
+```
+
+The second request returns `202 Accepted` with `job_id` and `app_id`. Check `GET /api/jobs/{job_id}` until the status is `done`, then open `/mini/{app_id}/` in your browser. Use a fresh `request_id` for each new operation and keep it unchanged when retrying that operation.
+
+| Request | Purpose |
+| --- | --- |
+| `POST /api/desk` | Send `prompt` and `request_id`. Include `parent_id` for a follow-up. |
+| `GET /api/desk/{request_id}` | Read the answer and tool results. |
+| `GET /api/apps` | List installed apps and their versions. |
+| `POST /api/apps` | Create an app from a `prompt` and `request_id`. |
+| `POST /api/apps/{id}/revise` | Send the change with `expected_version`, `prompt` and `request_id`. |
+| `GET /api/jobs/{job_id}/events` | Stream generation progress using server-sent events. |
+| `GET /api/apps/{id}/notes` | Read saved notes, including the unpacked items. |
+
+See the [route definitions](crates/ulemi-server/src/api.rs) for the complete API.
+
+</details>
+
+<details>
+<summary><strong>Host a workspace and configure sign-in</strong></summary>
+
+Keep the server on loopback behind an HTTPS reverse proxy. Set `ULEMI_TOKEN` to a strong, private workspace password. The server requires it when listening on a non-loopback address or enabling public sign-in. The token also grants API access to the owner workspace through `Authorization: Bearer <token>`.
+
+Set `ULEMI_PUBLIC_ORIGIN` to your exact HTTPS origin, such as `https://app.example.com`, without a trailing slash. Forward the original `Origin`, `Authorization` and cookies. Preserve redirects and `Set-Cookie`. Have the proxy replace `X-Real-IP` with the client address.
+
+**Choose who can register before enabling a sign-in provider.** Set `ULEMI_REGISTRATION_EMAIL` to one email address to restrict new registrations. Configure the mailer so that address can register and set a password. Existing accounts can still sign in. Leaving the variable unset allows new accounts through configured providers. `ULEMI_SIGNIN_EMAILS` limits email sign-in separately.
+
+| Provider | Server settings | Callback path |
+| --- | --- | --- |
+| Email | `ULEMI_MAILER` is the absolute path to an executable that reads one JSON line with `to` and `code` from stdin and exits with status 0 on success. | Enter the code on the requesting device. |
+| Google sign-in | `ULEMI_GOOGLE_CLIENT_ID`, `ULEMI_GOOGLE_CLIENT_SECRET` | `/auth/google/callback` |
+| Google tools | `ULEMI_GOOGLE_AGENT_CLIENT_ID`, `ULEMI_GOOGLE_AGENT_CLIENT_SECRET` | `/auth/google/callback` |
+| GitHub | `ULEMI_GITHUB_CLIENT_ID`, `ULEMI_GITHUB_CLIENT_SECRET` | `/auth/github/callback` |
+
+Register the full callback URL with each provider. Google sign-in and Google tools require distinct Web OAuth clients when both are enabled. To add a sign-in method to an email workspace, open **Connections → Sign-in methods** and verify the workspace password. Accounts with matching email addresses stay separate until explicitly linked.
+
+Stop the server before copying the entire data directory. Keep the database, its `.key`, `.agent`, `.accounts` and `.workspaces` companions together when present. The agent’s preferences live in `<database>.agent/MEMORY.md`. Store backups privately.
+
+</details>
+
+<details>
+<summary><strong>Mobile clients and shortcuts</strong></summary>
+
+The native clients in this repository connect to [app.ulemii.com](https://app.ulemii.com/). For a self-hosted workspace, open its URL in your mobile browser.
+
+- **Android** · [Download the signed APK](https://app.ulemii.com/ulemii.apk) for Android 8 or later. To build locally, use JDK 17 and Android SDK 35. Run `./gradlew assembleDebug` in [apps/mobile/android](apps/mobile/android/).
+- **iOS** · Open [LiveUI.xcodeproj](apps/mobile/ios/LiveUI.xcodeproj/) in Xcode, choose the `LiveUI` scheme and set your signing team for a physical device. You can also open an app link in Safari and choose **Share → Add to Home Screen**.
+
+Enable biometric unlock for a saved session in **Connections** on supported devices. An expired session requires sign-in again.
+
+</details>
+
+<details>
+<summary><strong>Run the checks</strong></summary>
+
+From the repository root, use the [Rust CI checks](.github/workflows/ci.yml) and the browser test for the packing list. The browser test uses the Playwright setup above and creates a temporary workspace.
 
 ```sh
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-./target/release/ulemi bench-concurrency
-# 以下测试需要浏览器环境，公开数据测试需要联网
-cargo test --locked -p ulemi-server -- --ignored
-ULEMI_BIN="$PWD/target/release/ulemi" node --test crates/ulemi-server/tests/*.cjs
+cargo build --locked --release --bin ulemi
+ULEMI_BIN="$PWD/target/release/ulemi" node --test crates/ulemi-server/tests/workbench.cjs
 ```
+
+[Mobile CI](.github/workflows/mobile.yml) also builds Android and runs the iOS simulator tests.
+
+</details>
+
+## Contributors
+
+[Meet the contributors](https://github.com/tongmd/ulemi/graphs/contributors) or [report a problem](https://github.com/tongmd/ulemi/issues). For a decision that went wrong, include what you asked for, what Ulemii suggested and which constraint it missed. Remove personal details and credentials.
+
+## Citation
+
+For research on the agent-as-app workflow, see [LiveUIBench](https://arxiv.org/abs/2610.27977) by Tong Zhang, Yuxuan Cheng, Ruimin Zhang, Yun Peng and Tao Xie. [BibTeX](citation.bib) · [Citation metadata](CITATION.cff)
+
+## License
+
+[Apache License 2.0](LICENSE) · [Privacy](https://ulemii.com/privacy/) · [Terms](https://ulemii.com/terms/)

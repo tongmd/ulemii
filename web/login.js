@@ -59,13 +59,14 @@ async function post(path,body={}) {
 for (const name of ['google','github']) {
   el(name).onclick = () => location.assign('/auth/'+name+'?next='+encodeURIComponent(destination));
 }
+const signInLead = el('signin-lead').textContent;
 let mode = 'login', flow = 0;
 function credentials(next) {
   flow++;
   mode = next;
   notice();
   const login = mode === 'login';
-  el('signin-lead').textContent = login ? t('登录以继续','Sign in to continue') :
+  el('signin-lead').textContent = login ? signInLead :
     mode === 'register' ? t('创建账号','Create account') : t('重设密码','Reset password');
   el('login-password').value = el('code').value = el('new-password').value = '';
   el('login-fields').hidden = el('login-password').disabled = !login;
