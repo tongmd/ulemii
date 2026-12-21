@@ -420,7 +420,8 @@ async function validate() {
     page.setDefaultTimeout(2200);
     // Draw the same bounded path data at a phone launcher size. A valid
     // color string alone doesn't guarantee a recognizable, visible mark.
-    if (input.icon) {
+    const icon = input.icon || spec?.icon;
+    if (icon) {
       const visible = await page.evaluate(({bg,paths})=>{
         const canvas = document.createElement('canvas');
         canvas.width=canvas.height=32;
@@ -436,7 +437,7 @@ async function validate() {
           if(Math.hypot(pixels[i]-base[0],pixels[i+1]-base[1],pixels[i+2]-base[2])>62)count++;
         }
         return count>=48;
-      },input.icon);
+      },icon);
       if(!visible)throw Error('Blank or low contrast icon. Replace /icon with a distinct, bold filled shape in the 64x64 viewBox.');
     }
     let error;

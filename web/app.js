@@ -525,7 +525,7 @@ const appIcon = (() => {
     [/唱片|黑胶|音乐|歌单|播客|音频|电台|sound|vinyl|music|audio|playlist|album|radio|podcast|song/i,'sound-shelf'],
     [/行李|打包|装箱|luggage|suitcase|baggage|packing/i,'packing'],
     [/出行|旅行|旅游|行程|机票|酒店|交通|地铁|路线|trip|travel|itinerary|flight|hotel|transit|journey|tour|fare/i,'travel-plan'],
-    [/论文|科研|学术|文献|课题|实验|研究|arxiv|paper|research|scholar|science|preprint|academic|literature|benchmark/i,'paper-watch'],
+    [/论文|科研|学术|文献|课题|实验|研究|arxiv|paper|research|scholar|science|preprint|academic|literature|benchmark/i,'research'],
     [/羽毛球|羽球|网球|乒乓|球拍|记分|计分|比分|球局|badminton|racket|score|tennis/i,'badminton'],
     [/毛衣|编织|毛线|钩针|棒针|刺绣|裁缝|knit|yarn|crochet|stitch|wool|sweater/i,'knit'],
     [/花草|浇水|绿植|盆栽|植物|园艺|养花|花园|plant|garden|flower|botanical|succulent|flora/i,'leaf-friend'],
