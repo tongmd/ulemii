@@ -54,7 +54,7 @@ function renderNavigation(){
   recent.append(element('small','',tr('常用应用','Frequently used')));
   for (const a of list) {
     const item=button('','nav-item',()=>openPinnedApp(a.id));
-    item.append(appIcon(a.title,a.icon),element('span','nav-label',a.title));
+    item.append(appIcon(a),element('span','nav-label',a.title));
     if(a.id===current?.id)item.setAttribute('aria-current','page');
     recent.append(item);
   }

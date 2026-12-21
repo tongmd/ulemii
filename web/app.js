@@ -170,9 +170,10 @@ async function api(url, method = 'GET', data) {
   error.status = response.status;
   throw error;
 }
-function appIcon(title, icon) {
+// Gallery rows, installed apps and shortcuts use the same identity and artwork.
+const appIcon = (() => {
   const NS = 'http://www.w3.org/2000/svg';
-  const uid = 'ic' + (appIcon._n = (appIcon._n || 0) + 1);
+  let serial = 0;
   const el = (tag, attrs, kids) => {
     const node = document.createElementNS(NS, tag);
     if (attrs) for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
@@ -190,282 +191,391 @@ function appIcon(title, icon) {
   };
   const hex = v => typeof v === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(v.trim()) ? v.trim() : null;
 
-  if (icon && typeof icon === 'object' && Array.isArray(icon.paths)) {
-    const bg = hex(icon.bg);
-    const paths = [];
-    for (const item of icon.paths.slice(0, 6)) {
-      if (!Array.isArray(item) || item.length < 2) continue;
-      const fill = hex(item[0]);
-      const d = typeof item[1] === 'string' ? item[1].trim() : '';
-      if (fill && d && d.length <= 2048 && /^[MmZzLlHhVvCcSsQqTtAa0-9.,+\-\s]+$/.test(d)) paths.push(el('path', {d, fill}));
-    }
-    if (bg && paths.length) {
-      return wrapSvg(64, [
-        el('defs', null, [el('clipPath', {id: uid}, [el('rect', {width:64, height:64, rx:15})])]),
-        el('g', {'clip-path': `url(#${uid})`}, [
-          R(0, 0, 64, 64, 15, bg),
-          el('g', {transform:'translate(3.2 3.2) scale(0.9)'}, paths)
-        ])
-      ]);
-    }
-  }
-
-  const text = String(title || '');
-  const isFestival = /音乐节|演唱会|演出|livehouse|剧场|门票|票夹|排演|节展|festival|concert|ticket|stage|gig|lineup/i.test(text);
-  const isLuggage = /行李秤|电子秤|体重秤|称重|行李箱|打包|装箱|luggage|suitcase|baggage|scale|weigh/i.test(text);
-
-  if (!isFestival && /唱片|黑胶|音乐|歌单|曲目|播客|音频|电台|声景|旋律|sound|vinyl|music|audio|playlist|album|record|radio|podcast|song/i.test(text)) {
-    return wrapSvg(64, [
-      R(0, 0, 64, 64, 15, '#E4EDE6'), C(32, 32, 21, '#242924'),
-      C(32, 32, 16.8, 'none', {stroke:'#FFFFFF', 'stroke-opacity':.09, 'stroke-width':.9}),
-      C(32, 32, 13.5, 'none', {stroke:'#FFFFFF', 'stroke-opacity':.15, 'stroke-width':1.2}),
-      C(32, 32, 7.5, '#C67B48'), C(32, 32, 2.2, '#F9F7F1')
-    ]);
-  }
-  if (!isLuggage && /出行|旅行|旅游|行程|京都|行李|机票|酒店|交通|东京|地铁|路线|trip|travel|itinerary|kyoto|pack|flight|hotel|transit|journey|tour|map/i.test(text)) {
-    return wrapSvg(64, [
-      el('defs', null, [el('clipPath', {id: uid}, [el('rect', {width:64, height:64, rx:15})])]),
-      el('g', {'clip-path': `url(#${uid})`}, [
-        R(0, 0, 64, 64, 0, '#F2E2CC'), C(46, 19, 9, '#FFF7EA'),
-        P('M0 44 Q 20 30, 40 40 T 64 36 L64 64 L0 64 Z', '#5D7D69'),
-        P('M15 26 Q 32 21, 49 26 L47 30 Q 32 26, 17 30 Z', '#B84A39'),
-        R(21, 28, 4.2, 24, 1.5, '#A53F2F'), R(38.8, 28, 4.2, 24, 1.5, '#A53F2F'),
-        R(18, 34, 28, 3.2, 1.2, '#B84A39')
-      ])
-    ]);
-  }
-  if (/论文|科研|学术|文献|课题|实验|研究|arxiv|paper|papers|research|scholar|science|study|preprint|academic|literature|benchmark|radar/i.test(text)) {
-    return wrapSvg(64, [
-      R(0, 0, 64, 64, 15, '#E8F0EB'),
-      R(15, 13, 34, 38, 7, '#FFFFFF', {stroke:'#2D5A43', 'stroke-width':2}),
-      S('M23 24 H41 M23 31 H39 M23 38 H33', '#2D5A43', 2.4),
-      C(44, 44, 9, '#2D5A43'), S('M40.5 44l2.4 2.4 4.8-5', '#FFFFFF', 2.2)
-    ]);
-  }
-
-  const themes = {
-    festival: {
-      bg: '#2C363F',
-      draw: () => [el('g', {transform:'rotate(-10 30 30)'}, [
+  const drawings = {
+    'reading': () => ['#FFE5D9',
+      R(12,18,36,26,4,'#214E3B'),
+      R(15,21,14,20,1,'#FFFFEE'),
+      R(31,21,14,20,1,'#FFFFEE'),
+      R(28,18,4,12,0,'#FF7F50'),
+      S('M18 25h8M18 30h8M34 25h8M34 30h8','#214E3B',1.5)],
+    'packing': () => ['#E2F0D9',
+      R(15,22,30,24,5,'#008080'),
+      R(22,15,16,10,3,'#008080'),
+      R(25,18,10,4,1,'#E2F0D9'),
+      P('M38 32l6 3-2 6-6-3z','#FFFFEE'),
+      C(20,46,3,'#214E3B'),
+      C(40,46,3,'#214E3B')],
+    'dinner': () => ['#FFF2CC',
+      P('M10 27a20 20 0 0 0 40 0z','#991B1B'),
+      R(9,25,42,3,1,'#7F1D1D'),
+      S('M15 27q10 12 20 0t20 0','#FBBF24',2),
+      C(24,34,4,'#FFFFFF'),
+      C(24,34,2,'#F59E0B'),
+      P('M35 32h2v2h-2zM39 30h2v2h-2z','#22C55E'),
+      S('M35 8l15 15M38 6l15 15','#451A03',2)],
+    'research': () => ['#EFE9FA',
+      R(18,10,24,32,2,'#9333EA'),
+      R(15,14,24,32,2,'#A855F7'),
+      R(22,22,26,30,1,'#FFFFFF'),
+      S('M26 28h18M26 33h18','#DDD6FE',2),
+      R(26,40,4,8,0,'#C084FC'),
+      R(32,36,4,12,0,'#C084FC'),
+      R(38,42,4,6,0,'#C084FC')],
+    'travel-plan': () => ['#DFF0FA',
+      R(27,8,6,42,3,'#176984'),
+      P('M27 22L8 36h6l13-8zM33 22L52 36h-6l-13-8z','#176984'),
+      P('M27 41L18 49h5l4-3zM33 41L42 49h-5l-4-3z','#176984'),
+      S('M30 15v2M30 22v2M30 29v2','#FFFFFF',2),
+      C(52,10,4,'#F97316'),
+      C(12,15,3,'#FFFFFF'),
+      C(48,45,3,'#FFFFFF')],
+    'paper-watch': () => ['#E2F0D9',
+      R(15,10,30,40,2,'#FFFFEE'),
+      S('M20 20h20M20 28h20M20 36h10','#A5D6A7',2),
+      C(38,40,10,'#214E3B'),
+      C(38,40,7,'#E2F0D9'),
+      S('M44 46l6 6','#214E3B',3)],
+    'action-minutes': () => ['#FFE5D9', R(18,14,24,34,2,'#B03060'), R(24,10,12,6,1,'#B03060'), R(22,20,16,22,0,'#FFFFEE'), P('M27 26l8 5-8 5z','#B03060')],
+    'fridge-keeper': () => ['#D9EDF7',
+      R(18,10,24,44,4,'#008080'),
+      S('M18 30h24','#D9EDF7',2),
+      R(36,15,3,8,1,'#FFFFEE'),
+      R(36,36,3,12,1,'#FFFFEE'),
+      R(22,18,6,6,1,'#FF7F50')],
+    'daily-draw': () => ['#E2F0D9',
+      C(30,35,16,'#FF7F50'),
+      P('M8 42c15-10 30 0 44 0v12h-44z','#008080'),
+      S('M30 8v6','#D4AF37',3),
+      S('M45 15l-4 4','#D4AF37',3),
+      S('M15 15l4 4','#D4AF37',3),
+      S('M50 30h-6','#D4AF37',3),
+      S('M10 30h6','#D4AF37',3)],
+    'study-map': () => ['#D1E7D2',
+      S('M30 14V22M30 38V46M22 30H14M38 30H46','#214E3B',3),
+      R(22,22,16,16,4,'#214E3B'),
+      R(26,7,8,8,2,'#4A8D6E'),
+      R(26,45,8,8,2,'#4A8D6E'),
+      R(7,26,8,8,2,'#4A8D6E'),
+      R(45,26,8,8,2,'#4A8D6E')],
+    'reading-desk': () => ['#FEF1C7',
+      R(15,48,30,4,2,'#966909'),
+      S('M30 48V28','#966909',3),
+      P('M12 32L20 12H40L48 32H12','#B8860B'),
+      C(30,32,5,'#FFFFEE'),
+      S('M34 48l3-3','#966909',2)],
+    'english-workbench': () => ['#D1EAFE',
+      R(10,12,32,24,6,'#4E9AAF'),
+      P('M18 36L14 42L24 36H18','#4E9AAF'),
+      R(18,22,32,24,6,'#1A5B66'),
+      P('M42 46L46 52L36 46H42','#1A5B66'),
+      S('M24 30H34M24 38H44','#FFFFEE',2)],
+    'perler-studio': () => ['#FEE2E2',
+      P('M15 12h12v6h6v-6h12v12h6v12h-6v6h-6v6h-6v6h-12v-6h-6v-6h-6v-6h-6v-12h6z','#EF4444'),
+      R(15,18,6,6,0,'#FFFFFF'),
+      R(39,24,6,12,0,'#B91C1C'),
+      R(33,36,6,6,0,'#B91C1C'),
+      R(27,42,6,6,0,'#B91C1C'),
+      C(52,12,3,'#FCA5A5'),
+      C(8,45,3,'#FCA5A5')],
+    'kaoyan-flashcards': () => ['#FFE4D1',
+      R(10,12,32,32,4,'#EF5350'),
+      R(18,18,32,32,4,'#C53030'),
+      S('M28 34l4 4 8-8','#FFFFEE',4),
+      S('M24 26H40M24 32H32','#FFFFEE',2)],
+    'tabletop-desk': () => ['#EBE2FF',
+      R(12,12,36,36,8,'#3730A3'),
+      C(20,20,3,'#FFFFEE'),
+      C(40,20,3,'#FFFFEE'),
+      C(30,30,3,'#FFFFEE'),
+      C(20,40,3,'#FFFFEE'),
+      C(40,40,3,'#FFFFEE')],
+    'slide-room': () => ['#D1EAFE',
+      S('M20 50L30 20L40 50','#71717A',3),
+      R(10,12,40,28,2,'#1A5B66'),
+      R(16,30,6,6,1,'#4ADE80'),
+      R(27,24,6,12,1,'#FACC15'),
+      R(38,18,6,18,1,'#F87171')],
+    'tex-review': () => ['#D1E7D2',
+      R(12,10,36,40,2,'#FFFFEE'),
+      S('M12 10h36v40h-36z','#214E3B',2),
+      S('M18 20h24M18 30h24M18 40h12','#214E3B',2),
+      S('M46 16L52 10','#B45309',4),
+      P('M46 16L42 24L50 20L46 16','#F59E0B')],
+    'clip-room': () => ['#EBE2FF',
+      R(10,24,40,24,2,'#1E293B'),
+      R(10,12,40,10,2,'#1E293B'),
+      P('M15 12L25 22H30L20 12H15M35 12L45 22H50L40 12H35','#FFFFEE'),
+      C(12,23,3,'#1E293B'),
+      S('M10 23h40','#FFFFEE',1)],
+    'motion-track': () => ['#E1F5FE',
+      S('M12 22V12H22','#1A237E',3),
+      S('M38 12H48V22','#1A237E',3),
+      S('M12 38V48H22','#1A237E',3),
+      S('M38 48H48V38','#1A237E',3),
+      S('M20 30a10,10 0 1,1 20,0a10,10 0 1,1 -20,0','#FFA000',2),
+      C(30,30,3,'#1A237E'),
+      P('M40 25l1 2 2 1-2 1-1 2-1-2-2-1 2-1z','#FFFFEE')],
+    'story-room': () => ['#F3E5F5',
+      C(22,32,11,'#E6B325'),
+      C(38,32,11,'#AD1457'),
+      C(19,30,1.5,'#212121'),
+      C(25,30,1.5,'#212121'),
+      C(35,30,1.5,'#FFFFEE'),
+      C(41,30,1.5,'#FFFFEE'),
+      S('M20 36q2 3 4 0','#212121',1.5),
+      S('M36 36q2 3 4 0','#FFFFEE',1.5)],
+    'team-board': () => ['#FFF9C4',
+      R(10,12,40,36,4,'#00695C'),
+      S('M23 12v36','#FFFFEE',1),
+      S('M37 12v36','#FFFFEE',1),
+      R(13,16,7,5,1,'#D84315'),
+      R(26,24,7,5,1,'#FFA000'),
+      R(40,18,7,5,1,'#4FC3F7'),
+      R(26,34,7,5,1,'#FFFFEE')],
+    'code-notes': () => ['#F1F8E9',
+      R(12,12,36,26,3,'#1E88E5'),
+      R(15,15,30,20,1,'#FFFFEE'),
+      P('M10 38h40l3 6H7z','#1E88E5'),
+      S('M26 21l-4 4 4 4','#214E3B',2),
+      S('M34 21l4 4-4 4','#214E3B',2)],
+    'goal-board': () => ['#FFE0B2',
+      C(30,30,20,'#D84315'),
+      C(30,30,13,'#FFFFEE'),
+      C(30,30,6,'#D84315'),
+      S('M48 12L34 26','#214E3B',3),
+      P('M48 12l-8 2l6 6z','#214E3B'),
+      C(30,30,2,'#FFFFEE')],
+    'party-shift': () => ['#FCE4EC',
+      C(22,25,10,'#AD1457'),
+      P('M22 35l-3 4h6z','#AD1457'),
+      C(38,22,10,'#FFA000'),
+      P('M38 32l-3 4h6z','#FFA000'),
+      S('M22 39c0 5 4 5 4 10','#FFFFEE',2),
+      S('M38 36c0 5-4 5-4 14','#FFFFEE',2),
+      C(18,20,2,'#FFFFEE')],
+    'dune-run': () => ['#FFF3E0', C(40,18,8,'#FFA000'), P('M7 45q15-15 30 0t16-5v13H7z','#D84315'), P('M7 53q25-10 46 0v0H7z','#BF360C')],
+    'midnight-pine': () => ['#C5CAE9',
+      C(45,15,8,'#FFFFEE'),
+      C(41,15,8,'#C5CAE9'),
+      P('M30 15l-12 15h24z','#214E3B'),
+      P('M30 25l-15 15h30z','#214E3B'),
+      P('M30 35l-18 15h36z','#214E3B'),
+      R(28,50,4,5,1,'#214E3B'),
+      C(15,15,1,'#FFA000'),
+      C(22,10,1,'#FFA000')],
+    'boat-yard': () => ['#D0EFFF',
+      P('M12 36 L48 36 L42 46 L18 46 Z','#006064'),
+      P('M28 10 L28 34 L14 34 Z','#0097A7'),
+      P('M32 8 L32 34 L46 34 Z','#FFFFFFEE'),
+      S('M8 50 Q30 45 52 50','#0097A7',3)],
+    'beat-garden': () => ['#E8F5E9',
+      C(18,44,6,'#1B5E20'),
+      C(40,40,6,'#1B5E20'),
+      R(21,20,3,24,0,'#1B5E20'),
+      R(43,16,3,24,0,'#1B5E20'),
+      P('M21 20 L46 16 L46 24 L21 28 Z','#1B5E20'),
+      P('M45 8 C55 8 55 20 45 20 C35 20 35 8 45 8','#81C784'),
+      S('M45 20 L45 8','#FFFFFFEE',2)],
+    'island-mail': () => ['#FFF0F0',
+      R(10,20,40,28,4,'#E64A19'),
+      P('M10 20 L30 36 L50 20 Z','#BF360C'),
+      P('M30 38 C26 34 22 36 22 41 C22 46 30 50 30 50 C30 50 38 46 38 41 C38 36 34 34 30 38','#FFFFFFEE'),
+      R(14,24,32,2,0,'#FFFFFFEE')],
+    'snow-sail': () => ['#E8EAF6',
+      P('M6 52 L26 16 L46 52 Z','#303F9F'),
+      P('M26 52 L46 26 L56 52 Z','#1A237E'),
+      P('M26 16 L32 28 L26 24 L20 28 Z','#FFFFFFEE'),
+      P('M46 26 L50 34 L46 31 L42 34 Z','#FFFFFFEE'),
+      C(15,18,2,'#FFFFFFEE'),
+      C(52,15,1.5,'#FFFFFFEE')],
+    'collage-club': () => ['#FFF9C4',
+      P('M30 8 L36 22 L52 22 L40 32 L45 48 L30 38 L15 48 L20 32 L8 22 L24 22 Z','#FBC02D'),
+      C(24,28,2,'#5D4037'),
+      C(36,28,2,'#5D4037'),
+      S('M26 34 Q30 38 34 34','#5D4037',2),
+      P('M48 10 L50 15 L55 17 L50 19 L48 24 L46 19 L41 17 L46 15 Z','#FFFFFFEE')],
+    'pixel-cafe': () => ['#FFE0B2',
+      R(14,26,28,22,0,'#8D6E63'),
+      R(42,30,6,12,0,'#8D6E63'),
+      R(16,28,24,4,0,'#FFFFFFEE'),
+      R(20,12,4,4,0,'#8D6E63'),
+      R(24,16,4,4,0,'#8D6E63'),
+      R(32,10,4,4,0,'#8D6E63'),
+      R(28,14,4,4,0,'#8D6E63')],
+    'sound-shelf': () => ['#F3E5F5',
+      C(30,32,22,'#1A237E'),
+      C(30,32,8,'#FF9800'),
+      C(30,32,2,'#FFFFFFEE'),
+      C(48,14,4,'#3F51B5'),
+      S('M48 14 L38 34 L34 34','#FFFFFFEE',3)],
+    'leaf-friend': () => ['#F1F8E9',
+      P('M16 32 L44 32 L40 54 L20 54 Z','#D84315'),
+      R(14,32,32,6,2,'#BF360C'),
+      S('M30 32 L30 18','#2E7D32',4),
+      P('M30 22 C40 22 45 10 30 10 C15 10 20 22 30 22','#4CAF50'),
+      C(24,42,2,'#FFFFFFEE'),
+      C(36,42,2,'#FFFFFFEE')],
+    festival: () => ['#2C363F',el('g', {transform:'rotate(-10 30 30)'}, [
         P('M15 19 H45 A3 3 0 0 1 48 22 V26.5 A3.5 3.5 0 0 0 48 33.5 V38 A3 3 0 0 1 45 41 H15 A3 3 0 0 1 12 38 V33.5 A3.5 3.5 0 0 0 12 26.5 V22 A3 3 0 0 1 15 19 Z', '#D46B52'),
         S('M35.5 22 V24 M35.5 27 V29 M35.5 32 V34 M35.5 37 V38.5', '#2C363F', 1.6, {'stroke-opacity':.45}),
         S('M22.5 34 V25.5 L30.5 23.8 V32', '#FFF7EA', 2.2),
         C(20.5, 34.5, 2.4, '#FFF7EA'), C(28.5, 32.5, 2.4, '#FFF7EA'),
         S('M39.5 26.5 H43.5 M39.5 30.5 H43 M39.5 34.5 H43.5', '#F8D49A', 1.9)
-      ])]
-    },
-    luggage: {
-      bg: '#E5EEF0',
-      draw: () => [
-        S('M21 21 V14.5 Q21 13 22.5 13 H30.5 Q32 13 32 14.5 V21', '#3E5D6D', 2.3),
-        R(12, 20.5, 29, 25.5, 5.5, '#3E5D6D'),
-        R(17.5, 20.5, 3.2, 25.5, 0, '#DFB45F'), R(32.3, 20.5, 3.2, 25.5, 0, '#DFB45F'),
-        R(16, 46, 3.6, 2.6, 1.2, '#2B424E'), R(33.4, 46, 3.6, 2.6, 1.2, '#2B424E'),
-        C(41.5, 40.5, 8.2, '#FFFFFF', {stroke:'#3E5D6D', 'stroke-width':1.8}),
-        S('M36.8 40.5 A4.7 4.7 0 0 1 46.2 40.5', '#CBD7DC', 1.5),
-        S('M41.5 41.5 L44.8 37.5', '#C46850', 2), C(41.5, 41.5, 1.5, '#3E5D6D')
-      ]
-    },
-    badminton: {
-      bg: '#E2EFEA',
-      draw: () => [el('g', {transform:'rotate(38 30 30)'}, [
+      ])],
+    badminton: () => ['#E2EFEA',el('g', {transform:'rotate(38 30 30)'}, [
         P('M19 15 Q24.5 12.6 30 14.6 Q35.5 12.6 41 15 L34.8 34.2 H25.2 Z', '#FFFFFF', {stroke:'#2D5A43', 'stroke-width':1.6, 'stroke-linejoin':'round'}),
         S('M25 15.5 L27.8 33.8 M30 15 V33.8 M35 15.5 L32.2 33.8 M22 23.5 H38', '#B4CBBF', 1.3),
         R(24.8, 33.4, 10.4, 4, 1.5, '#2D5A43'),
         P('M25.4 37.2 H34.6 V40.2 A4.6 4.6 0 0 1 25.4 40.2 Z', '#C47843')
-      ])]
-    },
-    knit: {
-      bg: '#F4E8EC',
-      draw: () => [
+      ])],
+    knit: () => ['#F4E8EC',
         S('M14 45 L44 15', '#7C543A', 2.6), S('M44 44 L16 16', '#9B6C4C', 2.6),
         C(45, 14, 3, '#DFB45F'), C(15, 15, 3, '#DFB45F'),
         S('M38 43 Q45 46 48 42', '#C06256', 2), C(30, 32, 13.5, '#C06256'),
         S('M20 24 Q30 22 41 31 M18 30 Q29 28 40 38', '#F7ECE6', 1.6, {'stroke-opacity':.78}),
         S('M22 41 Q29 36 33 21 M28 44 Q35 39 39 25', '#F7ECE6', 1.6, {'stroke-opacity':.62})
-      ]
-    },
-    plant: {
-      bg: '#EAF1E1',
-      draw: () => [
-        S('M26.5 31 V19', '#2D5A43', 2.2),
-        P('M26.5 28 C18 28 14 22 16 16 C22 16.5 26.5 21 26.5 28 Z', '#5C8A6A'),
-        P('M26.5 26 C35 26 38.5 20.5 37 15 C31 15.5 26.5 19.5 26.5 26 Z', '#2D5A43'),
-        P('M26.5 21 C23.8 17 24.2 13 26.5 11 C28.8 13 29.2 17 26.5 21 Z', '#78A885'),
-        P('M16.5 34.5 H36.5 L33.8 47 A2 2 0 0 1 31.8 48.5 H21.2 A2 2 0 0 1 19.2 47 Z', '#C47843'),
-        R(14.5, 30.8, 24, 4.4, 2, '#B06233'),
-        P('M43.5 12.5 C43.5 12.5 47.8 17.8 47.8 20.6 A4.3 4.3 0 0 1 39.2 20.6 C39.2 17.8 43.5 12.5 43.5 12.5 Z', '#588CA5'),
-        C(42.1, 20.1, 1.1, '#FFFFFF')
-      ]
-    },
-    quote: {
-      bg: '#E8EDF4',
-      draw: () => [
-        R(12, 14, 36, 32, 7, '#FFFFFF', {stroke:'#46617A', 'stroke-width':1.5}),
-        C(20, 23, 2.4, '#C47843'), S('M18 22.5 Q18.2 19 21.2 18.5', '#C47843', 2),
-        C(26.6, 23, 2.4, '#C47843'), S('M24.6 22.5 Q24.8 19 27.8 18.5', '#C47843', 2),
-        S('M33.5 22.5 H42', '#B8C6D4', 2), R(17.5, 29.5, 2.6, 10.5, 1.3, '#C47843'),
-        S('M23.5 32 H42 M23.5 37.8 H36', '#46617A', 2.3)
-      ]
-    },
-    coffee: {
-      bg: '#F3EAE0',
-      draw: () => [
-        S('M26.5 15.5 C26.5 13.5 28.2 13.2 28.2 11.4 M32.5 15.5 C32.5 13.5 34.2 13.2 34.2 11.4', '#C47843', 1.8),
-        S('M38.5 32.5 H42.5 A4.5 4.5 0 0 1 42.5 41.5 H40', '#7A4E34', 2.2),
-        P('M22.5 29 H35.5 L41 44.5 A3.5 3.5 0 0 1 37.7 48.5 H20.3 A3.5 3.5 0 0 1 17 44.5 Z', '#FFFFFF', {stroke:'#7A4E34', 'stroke-width':1.8, 'stroke-linejoin':'round'}),
-        P('M19.2 38.5 Q29 37 38.8 38.5 L40.2 44.5 A2.8 2.8 0 0 1 37.6 47.6 H20.4 A2.8 2.8 0 0 1 17.8 44.5 Z', '#6B3E26'),
-        P('M17 18.5 H41 L33.5 29 H24.5 Z', '#FAF5EE', {stroke:'#7A4E34', 'stroke-width':1.8, 'stroke-linejoin':'round'}),
-        R(20, 28, 18, 2.8, 1.4, '#7A4E34'), S('M23.5 22 L26.5 26 M29 22 V26 M34.5 22 L31.5 26', '#D5BFA9', 1.4)
-      ]
-    },
-    board: {
-      bg: '#ECEFE9',
-      draw: () => [
-        R(11, 14, 38, 30, 5.5, '#FFFFFF', {stroke:'#566A63', 'stroke-width':1.8}),
-        R(22, 44, 16, 2.8, 1.4, '#566A63'),
-        R(15, 18.5, 11.5, 11.5, 1.8, '#F0CC64', {transform:'rotate(-5 20.7 24.2)'}),
-        R(31.5, 18, 11.5, 11.5, 1.8, '#87B599', {transform:'rotate(4 37.2 23.7)'}),
-        R(21.5, 29.5, 12, 11, 1.8, '#D98066', {transform:'rotate(3 27.5 35)'}),
-        S('M17.5 23.5 H23.5 M34.5 23 H40 M24.5 34.5 H30.5', '#FFFFFF', 1.6, {'stroke-opacity':.85})
-      ]
-    },
-    tea: {
-      bg: '#E5EFE3',
-      draw: () => [
+      ],
+    tea: () => ['#E5EFE3',
         S('M27 17 C27 15 28.8 14.8 28.8 13 M33 17 C33 15 34.8 14.8 34.8 13', '#7BA186', 1.8),
         S('M19 34 C14.5 33 13.5 28.5 12 25.5', '#34614B', 3.4), S('M40 27.5 C46.5 27.5 47.5 36.5 40 37.5', '#34614B', 2.8),
         P('M21 25 H39 C42.5 29 42.5 40 37.5 44.5 A3 3 0 0 1 35.4 45.5 H24.6 A3 3 0 0 1 22.5 44.5 C17.5 40 17.5 29 21 25 Z', '#34614B'),
         P('M22.5 25 A7.5 4.2 0 0 1 37.5 25 Z', '#4A7B63'), C(30, 20.5, 2.3, '#DFB45F'),
         P('M30 39 C26.5 36.5 26.5 32.5 30 30.5 C33.5 32.5 33.5 36.5 30 39 Z', '#9BC4AA')
-      ]
-    },
-    split: {
-      bg: '#F6EEDC',
-      draw: () => [
+      ],
+    split: () => ['#F6EEDC',
         P('M16 12 H36 A2.5 2.5 0 0 1 38.5 14.5 V45.5 L35.5 43 L32.5 45.5 L29.5 43 L26.5 45.5 L23.5 43 L20.5 45.5 L17.5 43 L14.5 45.5 V14.5 A2.5 2.5 0 0 1 16 12 Z', '#FFFFFF', {stroke:'#8C7A5B', 'stroke-width':1.5, 'stroke-linejoin':'round'}),
         S('M19 19 H33 M19 24 H29', '#B9AC95', 2), S('M18.5 30 H23 M26.5 30 H31 M34 30 H35', '#C47843', 2),
         S('M19 36 H27', '#2D5A43', 2.2), C(38, 36.5, 7, '#2D5A43'),
         C(42, 41.5, 7, '#DFB45F', {stroke:'#F6EEDC', 'stroke-width':1.5}),
         C(42, 41.5, 3.6, 'none', {stroke:'#A87424', 'stroke-width':1.2})
-      ]
-    },
-    finance: {
-      bg: '#EAEFE8',
-      draw: () => [
+      ],
+    finance: () => ['#EAEFE8',
         R(14, 21, 34, 25, 6, '#2D5A43'), R(14, 25, 34, 5, 0, '#234735'),
         C(40, 17, 6.5, '#DFB45F'), C(40, 17, 3.6, 'none', {stroke:'#B07E2A', 'stroke-width':1.3}),
         R(35, 32, 14, 8, 4, '#F9F7F1'), C(40, 36, 2, '#C47843')
-      ]
-    },
-    reading: {
-      bg: '#F4EAE2',
-      draw: () => [
-        P('M14 18c6 0 11.5.9 16 3.6v23c-4.5-2.4-10-3.1-16-3.1a2 2 0 0 1-2-2V20a2 2 0 0 1 2-2z', '#FFFFFF', {stroke:'#B66A4A', 'stroke-width':1.6}),
-        P('M46 18c-6 0-11.5.9-16 3.6v23c4.5-2.4 10-3.1 16-3.1a2 2 0 0 0 2-2V20a2 2 0 0 0-2-2z', '#FBF6F0', {stroke:'#B66A4A', 'stroke-width':1.6}),
-        S('M17.5 26h7.5M17.5 31h7.5M17.5 36h5.5', '#C7A693', 1.8), P('M35.5 19h5v14.5l-2.5-2.2-2.5 2.2z', '#C47843')
-      ]
-    },
-    plan: {
-      bg: '#E8EEF2',
-      draw: () => [
+      ],
+    plan: () => ['#E8EEF2',
         R(13, 16, 34, 31, 7, '#FFFFFF', {stroke:'#46617A', 'stroke-width':1.6}),
         P('M13 22a6 6 0 0 1 6-6h22a6 6 0 0 1 6 6v3.5H13z', '#C46850'), S('M22 12v6M38 12v6', '#46617A', 2.4),
         R(19, 30, 5, 4.5, 1.4, '#D4DFEA'), R(27.5, 30, 5, 4.5, 1.4, '#D4DFEA'),
         R(36, 30, 5, 4.5, 1.4, '#D4DFEA'), R(19, 37.5, 5, 4.5, 1.4, '#D4DFEA'),
         R(27.5, 36.8, 13.5, 6, 3, '#2D5A43'), S('M31.8 39.8l1.6 1.6 3.2-3.2', '#FFFFFF', 1.7)
-      ]
-    },
-    habit: {
-      bg: '#2E5845',
-      draw: () => [
+      ],
+    habit: () => ['#2E5845',
         C(30, 30, 18, 'none', {stroke:'#FFFFFF', 'stroke-opacity':.18, 'stroke-width':2.6}),
         S('M30 12a18 18 0 1 1-14.6 28.4', '#CBE5D5', 2.6), S('M30 42V27', '#F9F7F1', 2.5),
         P('M30 33.5c-7 0-10.2-4.4-9.5-10 5.6-.4 9.5 3 9.5 10z', '#9AC6AC'),
         P('M30 29.5c7.4 0 10.8-4.8 10-10.6-6-.4-10 3.3-10 10.6z', '#F9F7F1')
-      ]
-    },
-    recipe: {
-      bg: '#F6ECE1',
-      draw: () => [
-        S('M23.5 19c0-2 1.6-2.4 1.6-4.2M30 17.5c0-2 1.6-2.4 1.6-4.2M36.5 19c0-2 1.6-2.4 1.6-4.2', '#C47843', 2),
-        S('M12 29.5h4M44 29.5h4', '#8E4B2F', 3),
-        P('M15.5 28h29v8a10.5 10.5 0 0 1-10.5 10.5h-8A10.5 10.5 0 0 1 15.5 36z', '#C47843'),
-        R(14, 23.5, 32, 4.5, 2.25, '#8E4B2F'), R(26.5, 20.4, 7, 3.1, 1.55, '#8E4B2F'),
-        S('M21 35h18', '#F9F0E3', 2.4, {'stroke-opacity':.75})
-      ]
-    },
-    notes: {
-      bg: '#F5EFE1',
-      draw: () => [
+      ],
+    notes: () => ['#F5EFE1',
         P('M16 13h19l9.5 9.5V44a3.5 3.5 0 0 1-3.5 3.5H16a3.5 3.5 0 0 1-3.5-3.5V16.5A3.5 3.5 0 0 1 16 13z', '#FFFFFF', {stroke:'#C5A872', 'stroke-width':1.5}),
         P('M35 13v6.5a3 3 0 0 0 3 3h6.5z', '#EADAB6'), S('M18.5 25h12.5M18.5 31h16M18.5 37h10', '#C9B48B', 2.1),
         el('g', {transform:'rotate(-38 39 39)'}, [
           R(31.5, 36.4, 14.5, 5.2, 1.6, '#2D5A43'), R(43, 36.4, 3.2, 5.2, 1.2, '#C47843'),
           P('M31.5 36.4l-4 2.6 4 2.6z', '#E9CFA0')
         ])
-      ]
-    },
-    photo: {
-      bg: '#F2E7E5',
-      draw: () => [
+      ],
+    photo: () => ['#F2E7E5',
         R(13.5, 16, 28, 29.5, 4.5, '#E8D5D0', {transform:'rotate(-7 27.5 31)'}),
         R(16.5, 14.5, 29, 31, 5, '#FFFFFF', {stroke:'#B68D84', 'stroke-width':1.3}),
         R(19.5, 17.5, 23, 19, 2.5, '#F3E6DA'), C(25.2, 22.8, 2.7, '#D99A5B'),
         P('M19.5 36.5l6.5-7.6 4.6 4.8 3.6-3.6 8.3 6.4z', '#6A8B76'), P('M27.5 36.5l5.5-6 9.5 6z', '#3D624E')
       ]
-    },
-    dev: {
-      bg: '#2A3336',
-      draw: () => [
-        R(11.5, 15.5, 37, 29, 6, '#1D2426', {stroke:'#6B7F82', 'stroke-opacity':.36, 'stroke-width':1.2}),
-        C(17, 20.5, 1.5, '#D6725E'), C(22, 20.5, 1.5, '#DFB45F'), C(27, 20.5, 1.5, '#73A987'),
-        S('M18.5 28.5l4.4 3.8-4.4 3.8', '#8AC4A3', 2.4), R(26.5, 34.2, 9, 2.4, 1.2, '#D8E0DD')
-      ]
-    }
   };
+  const alternatives = [
+    () => ['#FEE5D9', C(30,18,11,'#C62828'), C(42,30,11,'#006064'), C(30,42,11,'#F57F17'), C(18,30,11,'#214E3B'), C(30,30,6,'#FFFFEE')],
+    () => ['#E0F2F1',
+      P('M30 10 L48 22 L30 50 L12 22 Z','#006064'),
+      P('M30 10 L48 22 L30 30 Z','#00838F'),
+      P('M12 22 L30 10 L30 30 Z','#004D40'),
+      C(28,18,3,'#FFFFEE44')],
+    () => ['#F3E5F5',
+      P('M15 42 L30 12 L45 42 L30 38 Z','#1A237E'),
+      P('M30 38 L55 35 L45 42 Z','#283593'),
+      P('M15 42 L5 35 L12 48 Z','#1A237E'),
+      S('M30 12 L30 38','#FFFFEE22',1)],
+    () => ['#E1F5FE', S('M10 32 Q10 48 50 32','#FFFFEE',5), C(30,30,14,'#880E4F'), S('M12 30 Q30 20 48 28','#FFFFEE',5), C(24,24,3,'#FFFFEE33')],
+    () => ['#FFF9C4',
+      P('M30 30 L30 10 L48 20 Z','#C62828'),
+      P('M30 30 L50 30 L40 48 Z','#006064'),
+      P('M30 30 L30 50 L12 40 Z','#F57F17'),
+      P('M30 30 L10 30 L20 12 Z','#214E3B'),
+      C(30,30,4,'#FFFFEE')],
+    () => ['#FCE4EC',
+      P('M30 35 Q52 10 52 35 Q52 50 30 42 Z','#880E4F'),
+      P('M30 35 Q8 10 8 35 Q8 50 30 42 Z','#880E4F'),
+      R(28,20,4,25,2,'#1A237E'),
+      C(42,28,4,'#FFFFEE44'),
+      C(18,28,4,'#FFFFEE44')],
+    () => ['#E0F2F1',
+      C(30,22,18,'#C62828'),
+      R(24,46,12,10,2,'#F57F17'),
+      S('M18 34 L24 46','#214E3B',1),
+      S('M42 34 L36 46','#214E3B',1),
+      P('M30 4 A18 18 0 0 1 48 22 L30 22 Z','#FFFFEE33')],
+    () => ['#E8F5E9',
+      P('M18 28 Q18 52 30 52 Q42 52 42 28 Z','#F57F17'),
+      R(16,22,28,8,3,'#F57F17'),
+      P('M22 22 Q25 40 32 35 Q35 30 38 22 Z','#FFFFEE'),
+      C(20,26,2,'#FFFFEE')]
+  ];
+  // Only used for apps with neither a custom icon nor a known template.
+  const subjects = [
+    [/音乐节|演唱会|演出|门票|票夹|festival|concert|ticket/i,'festival'],
+    [/唱片|黑胶|音乐|歌单|播客|音频|电台|sound|vinyl|music|audio|playlist|album|radio|podcast|song/i,'sound-shelf'],
+    [/行李|打包|装箱|luggage|suitcase|baggage|packing/i,'packing'],
+    [/出行|旅行|旅游|行程|机票|酒店|交通|地铁|路线|trip|travel|itinerary|flight|hotel|transit|journey|tour|fare/i,'travel-plan'],
+    [/论文|科研|学术|文献|课题|实验|研究|arxiv|paper|research|scholar|science|preprint|academic|literature|benchmark/i,'paper-watch'],
+    [/羽毛球|羽球|网球|乒乓|球拍|记分|计分|比分|球局|badminton|racket|score|tennis/i,'badminton'],
+    [/毛衣|编织|毛线|钩针|棒针|刺绣|裁缝|knit|yarn|crochet|stitch|wool|sweater/i,'knit'],
+    [/花草|浇水|绿植|盆栽|植物|园艺|养花|花园|plant|garden|flower|botanical|succulent|flora/i,'leaf-friend'],
+    [/单词|词汇|英语|英文|外语|词典|vocab|english|glossary|flashcard/i,'kaoyan-flashcards'],
+    [/泡茶|茶具|茶室|茶记|茶叶|抹茶|乌龙|普洱|绿茶|红茶|\btea\b|steeper|matcha|oolong|teapot/i,'tea'],
+    [/手冲|咖啡|拿铁|烘豆|coffee|espresso|latte|barista|caf[eé]/i,'pixel-cafe'],
+    [/便利贴|白板|看板|便签|思维导图|sticky|post-it|whiteboard|kanban|pinboard/i,'team-board'],
+    [/分账|均摊|拼单|AA制|小票|收据|split|receipt/i,'split'],
+    [/记账|开支|支出|消费|预算|账单|财务|钱包|工资|报销|汇率|expense|budget|finance|money|wallet|bill|cost/i,'finance'],
+    [/阅读|读书|书单|书目|书籍|书架|小说|read|book|library|novel|shelf/i,'reading'],
+    [/计划|日程|日历|待办|任务|清单|排期|提醒|番茄|plan|calendar|schedule|todo|task|week|agenda|checklist/i,'plan'],
+    [/习惯|打卡|坚持|运动|健身|跑步|冥想|喝水|睡眠|健康|habit|streak|fitness|health|run|sleep/i,'habit'],
+    [/菜谱|食谱|美食|做饭|烹饪|菜单|甜点|吃|餐|recipe|dinner|food|cook|meal|kitchen|dish|menu/i,'dinner'],
+    [/代码|编程|开发|调试|接口|终端|脚本|code|developer|script/i,'code-notes'],
+    [/笔记|日记|随笔|灵感|备忘|写作|文档|草稿|摘要|知识|语录|摘抄|note|memo|journal|diary|write|draft|doc|wiki|quote/i,'notes'],
+    [/照片|相册|摄影|图片|画廊|回忆|胶片|photo|gallery|camera|memory/i,'photo'],
+    [/邮件|邮箱|mail|inbox/i,'island-mail'],
+    [/聊天|对话|chat/i,'story-room'],
+    [/视频|电影|剪辑|video|movie|film/i,'clip-room']
+  ];
 
-  let theme;
-  if (isFestival) theme = themes.festival;
-  else if (isLuggage) theme = themes.luggage;
-  else if (/羽毛球|羽球|网球|乒乓|球拍|记分|计分|比分|得分|球局|badminton|shuttlecock|racket|scoreboard|score|tennis/i.test(text)) theme = themes.badminton;
-  else if (/毛衣|编织|毛线|钩针|棒针|行数|针数|手作|刺绣|裁缝|knit|yarn|crochet|stitch|wool|sweater/i.test(text)) theme = themes.knit;
-  else if (/花草|浇水|绿植|盆栽|植物|园艺|养花|多肉|花园|种花|plant|garden|water|flower|botanical|succulent|flora/i.test(text)) theme = themes.plant;
-  else if (/摘句|摘抄|金句|语录|单词|词汇|英语|英文|外语|句本|词典|quote|excerpt|vocab|english|phrase|glossary|flashcard/i.test(text)) theme = themes.quote;
-  else if (/泡茶|茶具|茶室|茶记|茶叶|抹茶|乌龙|普洱|绿茶|红茶|\btea\b|steeper|matcha|oolong|teapot|infuser/i.test(text)) theme = themes.tea;
-  else if (/手冲|咖啡|拿铁|美式|浓缩|豆单|烘豆|coffee|espresso|latte|pour.?over|barista|cafe/i.test(text)) theme = themes.coffee;
-  else if (/便利贴|白板|看板|便签|贴纸|墙贴|思维导图|sticky|post-it|whiteboard|kanban|pinboard|corkboard/i.test(text)) theme = themes.board;
-  else if (/分账|聚餐|均摊|拼单|AA制|\baa\b|小票|收据|split|receipt|bill.?split|tip/i.test(text)) theme = themes.split;
-  else if (/记账|开支|支出|消费|预算|账单|财务|钱包|工资|报销|汇率|expense|budget|finance|money|wallet|bill|cost/i.test(text)) theme = themes.finance;
-  else if (/阅读|读书|书单|书目|书籍|书架|小说|read|book|library|novel|shelf/i.test(text)) theme = themes.reading;
-  else if (/计划|日程|日历|周计划|待办|任务|清单|排期|提醒|番茄|plan|calendar|schedule|todo|task|week|agenda|checklist/i.test(text)) theme = themes.plan;
-  else if (/习惯|打卡|坚持|每日|运动|健身|跑步|冥想|喝水|睡眠|健康|habit|streak|daily|fitness|health|run|sleep/i.test(text)) theme = themes.habit;
-  else if (/菜谱|食谱|美食|做饭|烹饪|今晚吃|晚餐|午餐|早餐|菜单|点餐|甜点|吃|餐|recipe|dinner|food|cook|meal|kitchen|dish|menu/i.test(text)) theme = themes.recipe;
-  else if (/笔记|日记|随笔|灵感|备忘|写作|文档|草稿|摘要|知识|note|memo|journal|diary|write|draft|doc|wiki/i.test(text)) theme = themes.notes;
-  else if (/照片|相册|摄影|图片|画廊|回忆|我们|胶片|photo|album|gallery|camera|memory/i.test(text)) theme = themes.photo;
-  else if (/代码|编程|开发|调试|接口|终端|脚本|code|dev|api|script|cli/i.test(text)) theme = themes.dev;
-  if (theme) return wrapSvg(60, [R(0, 0, 60, 60, 15, theme.bg), ...theme.draw()]);
-
-  const clean = text.trim().replace(/^[\s《「【(\["'\u00b7•\-_]+/, '');
-  const cjk = clean.match(/^[\u4e00-\u9fff]/);
-  const words = !cjk && clean.match(/[A-Z]?[a-z0-9]+|[A-Z]+(?=[A-Z][a-z]|\b)/g);
-  const any = !cjk && (!words || !words.length) && clean.match(/[\u4e00-\u9fffA-Za-z0-9]/);
-  const mark = cjk ? cjk[0] : words && words.length >= 2 ? (words[0][0] + words[1][0]).toUpperCase() : words && words[0] ? words[0].slice(0, 2).toUpperCase() : any ? any[0].toUpperCase() : 'U';
-  const palettes = [['#E6EFE9', '#2D5A43', '#C47843'], ['#F4ECE0', '#6E4731', '#2D5A43'], ['#E7EEF3', '#365066', '#C46850'], ['#F3E8E6', '#7A3E36', '#DFB45F']];
-  const [bg, ink, dot] = palettes[mark.charCodeAt(0) % palettes.length];
-  const label = el('text', {
-    x: 30, y: 31, fill: ink, 'text-anchor': 'middle', 'dominant-baseline': 'central',
-    'font-size': mark.length > 1 ? 20 : 25, 'font-weight': 700, 'letter-spacing': mark.length > 1 ? -0.4 : 0,
-    'font-family': 'ui-sans-serif,-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif'
-  });
-  label.textContent = mark;
-  return wrapSvg(60, [
-    R(0, 0, 60, 60, 15, bg),
-    R(10, 10, 40, 40, 10, '#FFFFFF', {'fill-opacity':.76, stroke:ink, 'stroke-opacity':.16, 'stroke-width':1.3}),
-    C(43.5, 16.5, 2.2, dot),
-    label
-  ]);
-}
+  return app => {
+    const {title,icon} = app.spec || app;
+    if (icon && typeof icon === 'object' && Array.isArray(icon.paths)) {
+      const bg = hex(icon.bg);
+      const paths = [];
+      for (const item of icon.paths.slice(0, 6)) {
+        if (!Array.isArray(item) || item.length < 2) continue;
+        const fill = hex(item[0]);
+        const d = typeof item[1] === 'string' ? item[1].trim() : '';
+        if (fill && d && d.length <= 2048 && /^[MmZzLlHhVvCcSsQqTtAa0-9.,+\-\s]+$/.test(d)) paths.push(el('path', {d, fill}));
+      }
+      if (bg && paths.length) {
+        const uid = 'ic' + (++serial);
+        return wrapSvg(64, [
+          el('defs', null, [el('clipPath', {id: uid}, [el('rect', {width:64, height:64, rx:15})])]),
+          el('g', {'clip-path': `url(#${uid})`}, [
+            R(0, 0, 64, 64, 15, bg),
+            el('g', {transform:'translate(3.2 3.2) scale(0.9)'}, paths)
+          ])
+        ]);
+      }
+    }
+    const key = Object.hasOwn(drawings,app.template) ? app.template :
+      subjects.find(([pattern]) => pattern.test(title))?.[1];
+    const draw = drawings[key] || alternatives[recordHash(app.id || title || '',10) % alternatives.length];
+    const [bg,...shapes] = draw();
+    return wrapSvg(60, [R(0,0,60,60,15,bg), ...shapes]);
+  };
+})();
 function menu(open) {
   open = !!open && !wideDesk.matches;
   $('#menu-panel').hidden = !wideDesk.matches && !open;
@@ -596,7 +706,7 @@ function renderGallery() {
   if (building && !archived) {
     const tile = button('','tile building',() => {});
     tile.disabled = true;
-    tile.append(appIcon(building),element('span','tile-label',t('generating')));
+    tile.append(appIcon({title:building}),element('span','tile-label',t('generating')));
     board.append(tile);
   }
   if (!items.length && !building) {
@@ -610,7 +720,7 @@ function renderGallery() {
     tile.dataset.id=app.id;
     markTile(tile,app.id);
     tile.setAttribute('aria-current',String(app.id === current?.id));
-    tile.append(appIcon(app.title,app.icon),element('span','tile-label',app.title));
+    tile.append(appIcon(app),element('span','tile-label',app.title));
     board.append(galleryCell(app,tile));
     if (query || archived || gallery.selected || $('#gallery-sort').value!=='desk') continue;
     tile.draggable = true;
@@ -726,7 +836,7 @@ async function route(loaded) {
   current.view.hidden = false;
   document.title=app.spec.title;
   $('#stage-title').textContent = current.spec.title;
-  $('#stage-icon').replaceChildren(appIcon(current.spec.title,current.spec.icon));
+  $('#stage-icon').replaceChildren(appIcon(current));
   revision = !!current.revision;
   goal.value = current.draft;
   controls();

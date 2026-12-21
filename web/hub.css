@@ -140,10 +140,10 @@
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  gap: 7px;
+  gap: 6px;
   width: 100%;
   min-width: 0;
-  padding: 10px 6px 8px;
+  padding: 10px 4px 8px;
   border: 1px solid transparent;
   border-radius: 18px;
   background: transparent;
@@ -164,12 +164,13 @@
 
 #drawer-body .mini-grid > button.mini-tile > .tile-icon {
   position: relative;
+  overflow: visible;
   width: 52px;
   height: 52px;
   flex: none;
   border-radius: 15px;
-  box-shadow: 0 4px 12px rgba(31, 36, 31, 0.10), 0 1px 2px rgba(31, 36, 31, 0.05);
-  transition: transform 0.16s var(--ease), box-shadow 0.16s var(--ease);
+  box-shadow: none;
+  transition: transform 0.16s var(--ease);
 }
 
 #drawer-body .mini-grid > button.mini-tile:hover:not(:disabled) > .tile-icon {
@@ -185,16 +186,23 @@
 
 #drawer-body .mini-grid > button.mini-tile > span.mini-name {
   display: -webkit-box;
+  text-wrap: balance;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   overflow: hidden;
   width: 100%;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 560;
-  line-height: 1.34;
+  line-height: 1.25;
+  margin-top: 1px;
   color: var(--ink-primary);
   overflow-wrap: anywhere;
   word-break: break-word;
+}
+
+:lang(zh) #drawer-body .mini-grid > button.mini-tile > span.mini-name {
+  font-weight: 500;
+  letter-spacing: -0.2px;
 }
 
 #drawer-body .mini-grid > button.mini-tile > small.mini-open {

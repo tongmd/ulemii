@@ -45,7 +45,7 @@ async function confirm(page, button, expected) {
   assert.match(dialog.message(), expected);
 }
 
-test('packing workbench with local actions, conflicts, schedules and version restore', {timeout: 60000}, async t => {
+async function workspace(t) {
   const dir = await mkdtemp(join(tmpdir(), 'ulemi-workbench-'));
   const {server, ready} = startServer(dir);
   let browser;
@@ -61,6 +61,49 @@ test('packing workbench with local actions, conflicts, schedules and version res
 
   const origin = await ready;
   browser = await chromium.launch().catch(() => chromium.launch({channel: 'chrome'}));
+  return {browser, origin};
+}
+
+test('mini apps have distinct, text-free SVG icons in English and Chinese', {timeout: 30000}, async t => {
+  const {browser, origin} = await workspace(t);
+  const english = new Map();
+  for (const [locale, timezoneId, menu] of [['en-US', 'America/New_York', 'Mini apps'], ['zh-CN', 'Asia/Shanghai', '应用中心']]) {
+    const page = await browser.newPage({baseURL: origin, locale, timezoneId});
+    await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.goto('/');
+    await page.click('#examples');
+    await page.locator('#drawer-body .personal-row').filter({hasText: menu}).click();
+    const catalog = await (await page.request.get('/api/library')).json();
+    const ids = ['reading', 'packing', 'dinner', 'research', ...catalog.map(item => item.id)];
+    const tiles = page.locator('.mini-grid .mini-tile');
+    await tiles.nth(ids.length - 1).waitFor();
+    const {icons, fallback} = await tiles.evaluateAll(tiles => {
+      function graphic(icon) {
+        const svg = icon?.querySelector('svg');
+        if (!svg || icon.textContent.trim() || svg.querySelector('text,tspan,foreignObject') ||
+            !svg.querySelector('path,rect,circle,ellipse,polygon,polyline,line')) return '';
+        return svg.outerHTML.replace(/\bid="[^"]+"|url\(#[^)]+\)/g, '');
+      }
+      const icons = tiles.map(tile => [tile.dataset.demo, graphic(tile.querySelector('.tile-icon'))]);
+      return {icons, fallback: graphic(appIcon({title: 'Qzx Vrb'}))};
+    });
+    assert.deepEqual(icons.map(([id]) => id).sort(), ids.sort());
+    assert.deepEqual(icons.filter(([, svg]) => !svg).map(([id]) => id), [], locale + ' missing or abbreviated icons');
+    assert.ok(fallback, 'unknown titles must also use a graphic');
+    const seen = new Map();
+    for (const [id, svg] of icons) {
+      const shape = svg.replace(/\s(?:fill|stroke|stop-color)="[^"]*"/g, '');
+      assert.ok(!seen.has(shape), id + ' duplicates ' + seen.get(shape));
+      seen.set(shape, id);
+      if (locale === 'en-US') english.set(id, svg);
+      else assert.equal(svg, english.get(id), id + ' changes with language');
+    }
+    await page.close();
+  }
+});
+
+test('packing workbench with local actions, conflicts, schedules and version restore', {timeout: 60000}, async t => {
+  const {browser, origin} = await workspace(t);
   const page = await browser.newPage({locale: 'en-US', timezoneId: 'America/New_York', baseURL: origin});
   page.setDefaultTimeout(18000);
   const errors = [];

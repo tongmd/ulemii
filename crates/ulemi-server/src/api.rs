@@ -613,6 +613,9 @@ async fn open(Extract(state): Extract<State>, Path(id): Path<String>) -> Api<Res
         .cloned()
         .ok_or_else(Fault::missing)?;
     let mut app = json!({"id":id,"spec":stored["spec"],"version":stored["version"],"updated":stored["updated"]});
+    if let Some(template) = snapshot.get(Table::Preferences, &flag_key(&id, "template")) {
+        app["template"] = template.clone();
+    }
     let count = snapshot.prefix(Table::Records, &app_prefix(&id)).count();
     if let Some(site) = &state.publisher
         && app["spec"]["actions"]

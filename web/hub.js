@@ -49,7 +49,7 @@ async function iconPNG(node,size) {
 const miniPath=id=>'/mini/'+encodeURIComponent(id)+'/';
 function pinRow(app) {
   const row=element('div','pin-row'), info=element('div');
-  const icon=appIcon(app.spec.title,app.spec.icon);
+  const icon=appIcon(app);
   const feedback=element('p','',iosPhone ?
     bilingual('在 Safari 点分享，选择“添加到主屏幕”。','In Safari, tap Share, then Add to Home Screen.') :
     bilingual('打开同一应用，数据保存在 Ulemii。','Opens this app with your Ulemii data.'));
@@ -146,7 +146,7 @@ async function miniHub() {
       }));
       tile.dataset.demo=item.id;
       tile.setAttribute('aria-label',label);
-      tile.append(appIcon(label,existing?.icon),element('span','mini-name',label));
+      tile.append(appIcon(existing || {template:item.id, title:label}),element('span','mini-name',label));
       if (existing) tile.append(element('small','mini-open',bilingual('已添加','Added')));
       grid.append(tile);
     }
@@ -407,7 +407,7 @@ async function galleryChange({action,items,title},remote=false) {
       view.version++;
       if (view===current) {
         document.title=$('#stage-title').textContent=title;
-        $('#stage-icon').replaceChildren(appIcon(title,view.spec.icon));
+        $('#stage-icon').replaceChildren(appIcon(view));
       }
     }
   }
