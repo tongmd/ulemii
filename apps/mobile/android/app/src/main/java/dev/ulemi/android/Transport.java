@@ -7,6 +7,7 @@ import android.webkit.WebMessagePort;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import java.io.*;
+import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -39,10 +40,11 @@ final class Transport {
         return "/".equals(path) || (path != null && path.matches("/mini/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,95}/"));
     }
 
+    private final int localPort;
     private volatile String auth;
     private final ExecutorService writes = new ThreadPoolExecutor(4, 6, 30, TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(64));
-    private final Set<HttpsURLConnection> open = ConcurrentHashMap.newKeySet();
+    private final Set<HttpURLConnection> open = ConcurrentHashMap.newKeySet();
     private WebMessagePort port;
     private volatile boolean closed;
 
@@ -64,11 +66,25 @@ final class Transport {
         })()
         """;
 
-    Transport(String password) { auth = basic(password); }
+    Transport(String password) { this(password, 0); }
+
+    Transport(String password, int localPort) {
+        this.localPort = localPort;
+        this.auth = basic(password);
+    }
 
     private static String basic(String password) {
         byte[] bytes = ("stone:" + password).getBytes(StandardCharsets.UTF_8);
         return "Basic " + Base64.encodeToString(bytes, Base64.NO_WRAP);
+    }
+
+    private static int readTimeoutFor(String path) {
+        if (path == null) return 30000;
+        if (path.endsWith("/events")) return 60000;
+        if (path.startsWith("/api/desk") || path.startsWith("/api/apps")
+                || path.startsWith("/api/chatgpt") || path.startsWith("/api/multidrive"))
+            return 135000;
+        return 30000;
     }
 
     static HttpsURLConnection connection(Uri uri, String method) throws IOException {
@@ -76,7 +92,22 @@ final class Transport {
         HttpsURLConnection c = (HttpsURLConnection) new URL(uri.toString()).openConnection();
         c.setInstanceFollowRedirects(false);
         c.setConnectTimeout(12000);
-        c.setReadTimeout(uri.getPath().endsWith("/events") ? 60000 : 30000);
+        c.setReadTimeout(readTimeoutFor(uri.getPath()));
+        c.setRequestMethod(method);
+        c.setUseCaches(false);
+        return c;
+    }
+
+    private HttpURLConnection openTarget(Uri uri, String method) throws IOException {
+        if (!trusted(uri)) throw new IOException();
+        if (localPort <= 0) return connection(uri, method);
+        String path = uri.getEncodedPath() != null ? uri.getEncodedPath() : "/";
+        String query = uri.getEncodedQuery();
+        String target = "http://127.0.0.1:" + localPort + path + (query != null ? "?" + query : "");
+        HttpURLConnection c = (HttpURLConnection) new URL(target).openConnection();
+        c.setInstanceFollowRedirects(false);
+        c.setConnectTimeout(12000);
+        c.setReadTimeout(readTimeoutFor(uri.getPath()));
         c.setRequestMethod(method);
         c.setUseCaches(false);
         return c;
@@ -104,6 +135,7 @@ final class Transport {
     }
 
     static void logout(String secret) throws IOException {
+        if (EmbeddedRuntime.isLocalSession(secret)) return;
         HttpsURLConnection c = connection(Uri.parse(HOME + "auth/logout"), "POST");
         try {
             c.setRequestProperty("Authorization", basic(secret));
@@ -115,16 +147,16 @@ final class Transport {
         } finally { c.disconnect(); }
     }
 
-    private HttpsURLConnection request(Uri uri, String method) throws IOException {
+    private HttpURLConnection request(Uri uri, String method) throws IOException {
         String bearer = auth;
         if (closed || bearer == null || !workspace(uri)) throw new IOException();
-        HttpsURLConnection c = connection(uri, method);
+        HttpURLConnection c = openTarget(uri, method);
         c.setRequestProperty("Authorization",bearer);
         open.add(c);
         return c;
     }
 
-    private void release(HttpsURLConnection c) {
+    private void release(HttpURLConnection c) {
         if (c != null) {
             open.remove(c);
             c.disconnect();
@@ -132,7 +164,7 @@ final class Transport {
     }
 
     WebResourceResponse get(Uri uri) {
-        HttpsURLConnection conn = null;
+        HttpURLConnection conn = null;
         try {
             conn = request(uri, "GET");
             int code = conn.getResponseCode();
@@ -144,7 +176,7 @@ final class Transport {
                 if (value != null) headers.put(h, value);
             }
             headers.put("Cache-Control","no-store");
-            HttpsURLConnection active = conn;
+            HttpURLConnection active = conn;
             return new WebResourceResponse(mime, "UTF-8", 200, "OK", headers,
                 new FilterInputStream(conn.getInputStream()) {
                     @Override public void close() throws IOException {
@@ -215,7 +247,7 @@ final class Transport {
     }
 
     private String mutate(JSONObject q, int id) {
-        HttpsURLConnection c = null;
+        HttpURLConnection c = null;
         try {
             String method = q.getString("method"), path = q.getString("url");
             if (!method.matches("POST|PUT|PATCH|DELETE") || !path.matches("/api/[A-Za-z0-9_./%~-]+")

@@ -185,6 +185,10 @@ final class PhoneTools {
             String action = message.getString("action");
             JSONObject args = message.has("args") ? message.getJSONObject("args") : new JSONObject();
             if (action.equals("status")) { status(reply); return; }
+            if (action.equals("multidriveStatus")) {
+                reply.ok(EmbeddedRuntime.statusSnapshot(activity.getApplicationContext()));
+                return;
+            }
             if (activity.isFinishing() || !activity.hasWindowFocus()) {
                 reply.fail(R.string.phone_foreground);
                 return;
@@ -216,6 +220,26 @@ final class PhoneTools {
                     });
                 }
                 case "signOut" -> { reply.ok(new JSONObject()); activity.signOut(); }
+                case "wirelessSettings" -> {
+                    try {
+                        activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
+                    } catch (ActivityNotFoundException fallback) {
+                        activity.startActivity(new Intent(Settings.ACTION_SETTINGS));
+                    }
+                    reply.ok(new JSONObject().put("status", "opened"));
+                }
+                case "openExternal" -> {
+                    String url = args.getString("url").trim();
+                    if (!url.startsWith("https://auth.openai.com/")
+                            && !url.startsWith("https://accounts.google.com/o/oauth2/")) {
+                        throw new IllegalArgumentException();
+                    }
+                    if (!activity.openBrowser(Uri.parse(url))) {
+                        reply.fail(R.string.no_browser);
+                        return;
+                    }
+                    reply.ok(new JSONObject().put("status", "opened"));
+                }
                 case "calendar.list", "calendar.add", "contacts.find", "reminder" ->
                     worker.execute(() -> {
                         if (generation != reply.document) return;

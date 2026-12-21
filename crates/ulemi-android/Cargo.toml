@@ -1,0 +1,27 @@
+[package]
+name = "ulemi-android"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "ulemi_android"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+axum.workspace = true
+jni = "0.21"
+multidrive-core = { git = "https://github.com/tongmd/multiDrive.git", rev = "4b22ddd932e36c109e4d6f37cea4fd2df7b10221" }
+multidrive-fleet = { git = "https://github.com/tongmd/multiDrive.git", rev = "4b22ddd932e36c109e4d6f37cea4fd2df7b10221" }
+multidrive-scrcpy = { git = "https://github.com/tongmd/multiDrive.git", rev = "4b22ddd932e36c109e4d6f37cea4fd2df7b10221" }
+multidrive-skydive = { git = "https://github.com/tongmd/multiDrive.git", rev = "4b22ddd932e36c109e4d6f37cea4fd2df7b10221" }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+ulemi-server = { path = "../ulemi-server" }
+
+[dev-dependencies]
+reqwest.workspace = true
+tempfile.workspace = true

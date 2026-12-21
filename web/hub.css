@@ -1341,3 +1341,179 @@ details.inline-result .measure > progress::-moz-progress-bar {
     font-size: 15.5px;
   }
 }
+
+/* ChatGPT Direct Account & On-Device Wireless Debugging Surfaces */
+#drawer-body section.cg-card {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 6px;
+  padding: 20px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--bg-surface-soft);
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+#drawer-body .cg-desc {
+  margin: 0;
+  font-size: 13.75px;
+  line-height: 1.68;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+#drawer-body .cg-specs {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+#drawer-body .cg-spec-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-subtle);
+  min-width: 0;
+}
+
+#drawer-body .cg-spec-key {
+  font-size: 12.5px;
+  font-weight: 530;
+  color: var(--ink-muted);
+}
+
+#drawer-body .cg-spec-val {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  overflow-wrap: anywhere;
+}
+
+#drawer-body .cg-model-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+#drawer-body .cg-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+#drawer-body .cg-wait {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--pine);
+  font-size: 13px;
+  font-weight: 540;
+  line-height: 1.5;
+}
+
+#drawer-body .cg-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+
+#drawer-body .cg-actions > button {
+  border-radius: 9999px;
+}
+
+#drawer-body details.cg-manual {
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+#drawer-body details.cg-manual > summary {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+#drawer-body details.cg-manual > summary::-webkit-details-marker {
+  display: none;
+}
+
+#drawer-body .cg-manual-body {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+#drawer-body .cg-manual-body > p {
+  margin: 0;
+  font-size: 12.75px;
+  line-height: 1.58;
+  color: var(--ink-muted);
+}
+
+#drawer #drawer-body .cg-manual-body > input,
+#drawer #drawer-body .cg-field > input {
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 13px;
+  border: 0;
+  border-radius: 13px;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 13.5px;
+  outline: none;
+}
+
+#drawer #drawer-body .cg-manual-body > input:focus,
+#drawer #drawer-body .cg-field > input:focus {
+  box-shadow: 0 0 0 2px rgba(45, 90, 67, 0.22);
+}
+
+#drawer-body .cg-pair-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+#drawer-body .cg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+#drawer-body .cg-field > span {
+  font-size: 12px;
+  font-weight: 580;
+  color: var(--ink-secondary);
+}
+
+@media (max-width: 480px) {
+  #drawer-body section.cg-card {
+    padding: 16px;
+    border-radius: 20px;
+  }
+
+  #drawer-body .cg-pair-grid {
+    grid-template-columns: 1fr;
+  }
+}

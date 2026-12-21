@@ -138,9 +138,9 @@ impl GuestLimits {
 }
 
 pub(super) struct Providers {
-    default: Arc<Model>,
+    pub(super) default: Arc<Model>,
     pub(super) live: ArcSwap<Model>,
-    writer: Mutex<()>,
+    pub(super) writer: Mutex<()>,
     secret: Option<PathBuf>,
 }
 
@@ -150,6 +150,8 @@ pub(super) enum Protocol {
     Auto,
     Responses,
     Chat,
+    ChatGpt,
+    Agy,
 }
 
 #[derive(Deserialize, serde::Serialize)]
@@ -211,7 +213,7 @@ impl Selection {
         }
         let protocol = self
             .protocol
-            .filter(|p| *p != Protocol::Auto)
+            .filter(|p| !matches!(p, Protocol::Auto | Protocol::ChatGpt | Protocol::Agy))
             .ok_or_else(invalid)?;
         let http = reqwest::Client::builder()
             .https_only(true)
@@ -230,11 +232,13 @@ impl Selection {
             key: self.key.clone(),
             name: self.model.clone(),
             revision: self.revision.clone(),
+            chatgpt: None,
+            agy: None,
         })
     }
 }
 
-const STORAGE: &str = "provider/local";
+pub(super) const STORAGE: &str = "provider/local";
 impl Providers {
     pub(super) fn new() -> Self {
         Self::with_default(Arc::new(Model::new()))
@@ -365,11 +369,44 @@ impl State {
             self.publisher = Some(Arc::new(site));
         }
         providers.secret = Some(path);
-        if let Some(saved) = self.store.snapshot().get(Table::Preferences, STORAGE) {
+        let saved_pref = self
+            .store
+            .snapshot()
+            .get(Table::Preferences, STORAGE)
+            .cloned();
+        if let Some(ref saved) = saved_pref
+            && saved["chatgpt"].as_str().is_none()
+            && saved["agy"].as_str().is_none()
+        {
             let model = providers
                 .load(saved)
                 .map_err(|_| "Could not open model settings")?;
             providers.live.store(Arc::new(model));
+        }
+        if let Some(ref saved) = saved_pref
+            && let Some(rev) = saved["chatgpt"].as_str()
+        {
+            let name = saved["model"]
+                .as_str()
+                .unwrap_or(chatgpt::DEFAULT_MODEL)
+                .to_owned();
+            let model = chatgpt::build_model(
+                name,
+                rev.to_owned(),
+                chatgpt::ModelBinding::from_state(&self),
+            );
+            self.providers.live.store(Arc::new(model));
+        }
+        if let Some(ref saved) = saved_pref
+            && let Some(rev) = saved["agy"].as_str()
+        {
+            let name = saved["model"]
+                .as_str()
+                .unwrap_or(agy::DEFAULT_MODEL)
+                .to_owned();
+            let model =
+                agy::build_model(name, rev.to_owned(), agy::ModelBinding::from_state(&self));
+            self.providers.live.store(Arc::new(model));
         }
         self.memory_file = Some(Arc::new(
             memory::MemoryFile::open(&self.store, memory_path)
@@ -388,10 +425,15 @@ impl State {
 
 fn info(state: &State) -> Json<Value> {
     let model = state.providers.live.load();
-    let custom = model.protocol != Protocol::Auto;
+    let chatgpt = model.protocol == Protocol::ChatGpt;
+    let agy = model.protocol == Protocol::Agy;
+    let custom = !matches!(
+        model.protocol,
+        Protocol::Auto | Protocol::ChatGpt | Protocol::Agy
+    );
     Json(
         json!({"revision":model.revision,"model":model.name,"protocol":model.protocol,"custom":custom,
-        "default_model":state.providers.default.name, "endpoint": if custom {&model.endpoint} else {""}}),
+        "chatgpt":chatgpt,"agy":agy,"default_model":state.providers.default.name, "endpoint": if custom {&model.endpoint} else {""}}),
     )
 }
 pub(super) async fn read(Extract(state): Extract<State>) -> Json<Value> {

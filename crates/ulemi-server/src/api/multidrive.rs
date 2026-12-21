@@ -115,6 +115,18 @@ pub(super) fn configured() -> Option<Endpoint> {
     )
 }
 
+pub(super) fn configured_for(state: &State) -> Option<Endpoint> {
+    if let Some(url) = &state.multidrive_override {
+        return Endpoint::parse(url, None);
+    }
+    configured()
+}
+
+fn local_control_allowed(state: &State) -> bool {
+    !state.guest
+        && (state.multidrive_local || std::env::var("ULEMI_MULTIDRIVE_LOCAL").as_deref() == Ok("1"))
+}
+
 pub(super) fn key() -> String {
     format!("multidrive/{ACCOUNT}")
 }
@@ -130,7 +142,7 @@ fn rev(pref: Option<&Value>) -> &str {
 
 pub(super) fn active(state: &State) -> bool {
     !state.guest
-        && configured().is_some()
+        && configured_for(state).is_some()
         && enabled(state.store.snapshot().get(Table::Preferences, &key()))
 }
 
@@ -141,7 +153,7 @@ pub(super) fn revision(state: &State) -> String {
 pub(super) fn unchanged(state: &State, expected: &str) -> bool {
     let db = state.store.snapshot();
     let pref = db.get(Table::Preferences, &key());
-    !state.guest && configured().is_some() && enabled(pref) && rev(pref) == expected
+    !state.guest && configured_for(state).is_some() && enabled(pref) && rev(pref) == expected
 }
 
 fn devices(data: &Value) -> Option<&Vec<Value>> {
@@ -183,7 +195,10 @@ async fn probe(endpoint: &Endpoint) -> Option<(usize, u64, Vec<Value>)> {
 pub(super) async fn status(Extract(state): Extract<State>) -> Json<Value> {
     let mut result = json!({"configured":false,"enabled":false,"revision":"","healthy":false,
         "devices":0,"active_lanes":0,"last_used":null});
-    let Some(endpoint) = configured().filter(|_| !state.guest) else {
+    if local_control_allowed(&state) {
+        result["local_control"] = json!(true);
+    }
+    let Some(endpoint) = configured_for(&state).filter(|_| !state.guest) else {
         return Json(result);
     };
     result["configured"] = json!(true);
@@ -219,11 +234,108 @@ pub(super) async fn select(
     Extract(state): Extract<State>,
     Json(input): Json<Selection>,
 ) -> Api<StatusCode> {
-    if state.guest || configured().is_none() {
+    if state.guest || configured_for(&state).is_none() {
         return Err(Fault::bad(FAILED));
     }
     toggle(&state, input).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+fn normalize_loopback_target(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        let port = trimmed.parse::<u16>().ok().filter(|&p| p > 0)?;
+        return Some(format!("127.0.0.1:{port}"));
+    }
+    let (host, port_str) = trimmed.rsplit_once(':')?;
+    let port = port_str.parse::<u16>().ok().filter(|&p| p > 0)?;
+    matches!(host, "127.0.0.1" | "localhost" | "[::1]").then(|| format!("127.0.0.1:{port}"))
+}
+
+#[derive(Deserialize)]
+pub(super) struct PairRequest {
+    pair_port: String,
+    code: String,
+    #[serde(default)]
+    connect_port: Option<String>,
+}
+
+pub(super) async fn pair(
+    Extract(state): Extract<State>,
+    Json(input): Json<PairRequest>,
+) -> Api<Json<Value>> {
+    if !local_control_allowed(&state) {
+        return Err(Fault::missing());
+    }
+    let endpoint = configured_for(&state).ok_or_else(|| Fault::bad(FAILED))?;
+    let pair_addr = normalize_loopback_target(&input.pair_port)
+        .ok_or_else(|| Fault::bad("Enter a valid local pairing port"))?;
+    let code = input.code.trim();
+    if code.is_empty() || code.len() > 12 || !code.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(Fault::bad("Enter the 6-digit wireless debugging code"));
+    }
+    let connect_addr = match input
+        .connect_port
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => Some(
+            normalize_loopback_target(raw)
+                .ok_or_else(|| Fault::bad("Enter a valid wireless debugging port"))?,
+        ),
+        None => None,
+    };
+    let response = endpoint
+        .post(
+            "/v1/pair",
+            &json!({
+                "pair_addr": pair_addr,
+                "code": code,
+                "connect_addr": connect_addr,
+            }),
+        )
+        .await
+        .map_err(Fault::bad)?;
+    let status_code = response.status();
+    let payload = body(response).await.unwrap_or_else(|_| json!({}));
+    if !status_code.is_success() {
+        let msg = payload["error"]
+            .as_str()
+            .unwrap_or("Wireless debugging pairing failed");
+        return Err(Fault::bad(msg));
+    }
+    Ok(Json(payload))
+}
+
+#[derive(Deserialize)]
+pub(super) struct ConnectRequest {
+    port: String,
+}
+
+pub(super) async fn connect_local(
+    Extract(state): Extract<State>,
+    Json(input): Json<ConnectRequest>,
+) -> Api<Json<Value>> {
+    if !local_control_allowed(&state) {
+        return Err(Fault::missing());
+    }
+    let endpoint = configured_for(&state).ok_or_else(|| Fault::bad(FAILED))?;
+    let addr = normalize_loopback_target(&input.port)
+        .ok_or_else(|| Fault::bad("Enter a valid wireless debugging port"))?;
+    let response = endpoint
+        .post("/v1/connect", &json!({ "addr": addr }))
+        .await
+        .map_err(Fault::bad)?;
+    let status_code = response.status();
+    let payload = body(response).await.unwrap_or_else(|_| json!({}));
+    if !status_code.is_success() {
+        let msg = payload["error"]
+            .as_str()
+            .unwrap_or("Wireless debugging connection failed");
+        return Err(Fault::bad(msg));
+    }
+    Ok(Json(payload))
 }
 
 async fn toggle(state: &State, input: Selection) -> Result<(), Error> {

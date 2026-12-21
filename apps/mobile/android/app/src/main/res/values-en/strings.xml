@@ -46,4 +46,6 @@
     <string name="link_cancelled">Connection cancelled or expired. Please try again</string>
     <string name="registered">This email is registered. Sign in or reset your password</string>
     <string name="unknown_account">No account for this email. Create one first</string>
+    <string name="local_mode">Run on this phone (GPT / AGY)</string>
+    <string name="embedded_error">Could not start on-device runtime. Try again</string>
 </resources>

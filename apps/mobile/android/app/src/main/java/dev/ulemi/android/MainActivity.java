@@ -40,7 +40,7 @@ public final class MainActivity extends Activity {
     private String linkCode;
     private final Runnable cancelLink = () -> finishLink(null);
     private String secret;
-    private boolean ready;
+    private boolean ready, promptChatGptOnLoad;
     private Locale language;
     private final Runnable timeout = () -> failure(R.string.network_error);
 
@@ -121,7 +121,18 @@ public final class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (Intent.ACTION_VIEW.equals(intent.getAction())) {
-            String code = NativeAuth.returned(intent.getData(), "connect");
+            Uri uri = intent.getData();
+            if (uri != null && "ulemi".equals(uri.getScheme()) && "chatgpt".equals(uri.getHost())) {
+                if (ready && !locked) web.evaluateJavascript("window.onChatGptCallback?.()", null);
+                else promptChatGptOnLoad = true;
+                return;
+            }
+            if (uri != null && "ulemi".equals(uri.getScheme()) && "agy".equals(uri.getHost())) {
+                if (ready && !locked) web.evaluateJavascript("window.onAgyCallback?.()", null);
+                else promptChatGptOnLoad = true;
+                return;
+            }
+            String code = NativeAuth.returned(uri, "connect");
             if (code != null && pendingLink != null) {
                 if (locked && !code.isEmpty()) linkCode = code;
                 else finishLink(code);
@@ -159,7 +170,7 @@ public final class MainActivity extends Activity {
             web.onResume();
             if (!ready) { disconnect(); openWorkspace(result); return; }
             secret = result;
-            transport.resume(result);
+            transport.resume(EmbeddedRuntime.tokenOf(result));
             web.setVisibility(View.VISIBLE);
             form.opened();
             phone.resumeVoice();
@@ -213,10 +224,33 @@ public final class MainActivity extends Activity {
 
     void retry() { if (secret != null) openWorkspace(secret); }
 
+    void openLocalWorkspace() {
+        promptChatGptOnLoad = true;
+        openWorkspace(EmbeddedRuntime.ensureLocalSecret(this));
+    }
+
     void openWorkspace(String pass) {
         connecting = true;
         form.loading();
         secret = pass;
+        if (EmbeddedRuntime.isLocalSession(pass)) {
+            Context appCtx = getApplicationContext();
+            new Thread(() -> {
+                int port = EmbeddedRuntime.ensureStarted(appCtx, pass);
+                runOnUiThread(() -> {
+                    if (isDestroyed() || !connecting || !pass.equals(secret)) return;
+                    if (port <= 0) {
+                        failure(R.string.embedded_error);
+                        return;
+                    }
+                    transport = new Transport(EmbeddedRuntime.tokenOf(pass), port);
+                    phone = new PhoneTools(this);
+                    web.postDelayed(timeout, 30000);
+                    web.loadUrl(HOME);
+                });
+            }, "ulemi-embedded-start").start();
+            return;
+        }
         transport = new Transport(pass);
         phone = new PhoneTools(this);
         web.postDelayed(timeout, 30000);
@@ -339,6 +373,10 @@ public final class MainActivity extends Activity {
                 web.setVisibility(View.VISIBLE);
                 web.requestFocus();
                 deliverIntent();
+                if (promptChatGptOnLoad) {
+                    promptChatGptOnLoad = false;
+                    web.evaluateJavascript("window.openModelConnect?.()", null);
+                }
             });
         }
     }

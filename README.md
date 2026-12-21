@@ -66,6 +66,8 @@ Ulemii runs a Rust server with an embedded web interface. The built-in packing l
 
 | [Model configuration](crates/ulemi-server/src/api/agent.rs) | API used |
 | --- | --- |
+| [ChatGPT account](crates/ulemi-server/src/api/chatgpt.rs) | Direct OpenAI OAuth sign-in powering chat, app generation, schedules and parallel phone virtual screens |
+| [Antigravity account](crates/ulemi-server/src/api/agy.rs) | Direct Google Antigravity OAuth sign-in (Gemini and Claude models) powering chat, app generation, schedules and multimodal phone virtual screens |
 | Server default | Responses for tool calls and Chat Completions for app generation |
 | [Custom provider](crates/ulemi-server/src/api/provider.rs) | An OpenAI-compatible HTTPS endpoint using either Responses or Chat Completions |
 
@@ -73,7 +75,7 @@ The model provider receives your request and relevant context, which can include
 
 ## Installation
 
-**Hosted** · [Sign in](https://app.ulemii.com/) with an existing account or [apply for the trial](https://docs.google.com/forms/d/e/1FAIpQLSckrULbwm5t1j0UiV7KwVIUwq2-qsMnI4pkikL7Ii1J6K55QA/viewform). New registrations are restricted. The [Android APK](https://app.ulemii.com/ulemii.apk) and [iOS project](apps/mobile/ios/) use the hosted workspace.
+**Hosted** · [Sign in](https://app.ulemii.com/) with an existing account or [apply for the trial](https://docs.google.com/forms/d/e/1FAIpQLSckrULbwm5t1j0UiV7KwVIUwq2-qsMnI4pkikL7Ii1J6K55QA/viewform). New registrations are restricted. The [Android APK](https://app.ulemii.com/ulemii.apk) supports both the hosted workspace and standalone on-device execution (embedding Ulemii and `multiDrive` inside the APK, pairing via Android Wireless Debugging without a computer, and signing in directly with either a ChatGPT or Antigravity account). The [iOS project](apps/mobile/ios/) uses the hosted workspace.
 
 **Local** · With Git and stable Rust installed, start the server from a terminal.
 
@@ -98,7 +100,9 @@ Open [127.0.0.1:19620](http://127.0.0.1:19620/) and choose **+ → Mini apps →
 
 ### Connect a model
 
-Stop the server and set these variables in the same terminal. Use a model ID available on your account.
+Open **Connections → ChatGPT account** or **Connections → Antigravity account** in the workspace to sign in directly over OAuth—either account powers chat, custom mini app creation, scheduled tasks and `multiDrive` parallel phone virtual screens without an API key, and you can switch between them at any time.
+
+Alternatively, stop the server and set environment variables for an OpenAI-compatible API key:
 
 ```sh
 export OPENAI_API_KEY='your-api-key'
@@ -135,7 +139,7 @@ Open the app, toggle the bag, then ask for a change in the same app.
 
 平时直接问，反复要用的功能可以让它做成小应用。比如让它做个机票比价器，勾选托运就重算总价。下次打开同一个应用，告诉它「把选座费也加进去」，就能接着改。
 
-[登录工作台](https://app.ulemii.com/)目前仅限已有账号和获准注册的用户。也可以按[本地安装](#installation)的命令启动，打开[工作台](http://127.0.0.1:19620/)，点 **＋ → 应用中心 → 出行清单**。勾选 **护照**，点 **保存未装箱物品**，就能得到一条列有充电器和旅行手账的笔记。此操作无需模型密钥。对话和生成应用需要先[连接模型](#connect-a-model)。
+[登录工作台](https://app.ulemii.com/)目前仅限已有账号和获准注册的用户。安卓用户安装 [Android APK](apps/mobile/android/) 后也可直接点选「本机直接运行（连 GPT / AGY）」，在手机本机内嵌运行 Ulemii 与 `multiDrive` 双引擎：任选登录 ChatGPT 或 Antigravity（AGY）账号，即可免电脑驱动全部对话、小应用生成与本机已登录应用的并行多虚拟屏代刷，两个账号也可随时一键切换。也可以按[本地安装](#installation)的命令启动，打开[工作台](http://127.0.0.1:19620/)，点 **＋ → 应用中心 → 出行清单**。勾选 **护照**，点 **保存未装箱物品**，就能得到一条列有充电器和旅行手账的笔记。此操作无需模型密钥。对话和生成应用可在工作台「连接」中直接授权 ChatGPT 或 Antigravity 账号，或[配置模型密钥](#connect-a-model)。
 
 ## Development
 

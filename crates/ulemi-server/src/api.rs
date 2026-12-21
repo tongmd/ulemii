@@ -12,9 +12,11 @@ use axum::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 mod actions;
 mod agent;
+mod agy;
 mod auth;
 pub use auth::service;
 mod chat_tools;
+mod chatgpt;
 mod connections;
 mod desk;
 mod desk_tools;
@@ -75,6 +77,11 @@ pub struct State {
     pub store: Store,
     model: Arc<Model>,
     providers: Arc<provider::Providers>,
+    chatgpt: Arc<chatgpt::ChatGptRuntime>,
+    agy: Arc<agy::AgyRuntime>,
+    multidrive_override: Option<Arc<String>>,
+    multidrive_auth_path: Option<Arc<std::path::PathBuf>>,
+    multidrive_local: bool,
     runs: agent::Runs,
     pub(super) guest: bool,
     previews: preview::Previews,
@@ -92,6 +99,13 @@ impl State {
         Self::workspace(store, token, false)
     }
 
+    pub fn with_embedded_multidrive(mut self, url: String, auth_path: std::path::PathBuf) -> Self {
+        self.multidrive_override = Some(Arc::new(url));
+        self.multidrive_auth_path = Some(Arc::new(auth_path));
+        self.multidrive_local = true;
+        self
+    }
+
     fn guest(store: Store, usage: provider::GuestLimits) -> Self {
         let mut state = Self::workspace(store, None, true);
         Arc::make_mut(&mut state.model).usage = Some(usage);
@@ -105,6 +119,11 @@ impl State {
             store,
             model: providers.live.load_full(),
             providers,
+            chatgpt: Arc::default(),
+            agy: Arc::default(),
+            multidrive_override: None,
+            multidrive_auth_path: None,
+            multidrive_local: false,
             publisher: None,
             runs: agent::Runs::default(),
             guest,
@@ -157,6 +176,8 @@ impl IntoResponse for Fault {
 }
 
 pub async fn startup(state: &State) -> Result<(), Error> {
+    chatgpt::sync_on_startup(state).await;
+    agy::sync_on_startup(state).await;
     agent::recover(state).await?;
     desk::recover(state).await?;
     schedules::spawn(state.clone());
@@ -170,6 +191,22 @@ pub fn router(state: State) -> Router {
             get(|| async { Json(json!({"signed_in":false})) }),
         )
         .route("/api/provider", get(provider::read).put(provider::set))
+        .route(
+            "/api/chatgpt",
+            get(chatgpt::status)
+                .put(chatgpt::update)
+                .delete(chatgpt::disconnect),
+        )
+        .route("/api/chatgpt/start", post(chatgpt::start))
+        .route("/api/chatgpt/exchange", post(chatgpt::exchange))
+        .route("/api/chatgpt/import", post(chatgpt::import_local))
+        .route(
+            "/api/agy",
+            get(agy::status).put(agy::update).delete(agy::disconnect),
+        )
+        .route("/api/agy/start", post(agy::start))
+        .route("/api/agy/exchange", post(agy::exchange))
+        .route("/api/agy/import", post(agy::import_local))
         .route(
             "/",
             get(|| async { Html(include_str!("../../../web/index.html")) }),
@@ -317,6 +354,8 @@ pub fn router(state: State) -> Router {
             "/api/multidrive",
             get(multidrive::status).put(multidrive::select),
         )
+        .route("/api/multidrive/pair", post(multidrive::pair))
+        .route("/api/multidrive/connect", post(multidrive::connect_local))
         .route("/api/mcp/{id}", axum::routing::put(mcp::select))
         .route("/api/traces/{id}", get(trace::read))
         .route("/api/desk", get(desk::history).post(desk::submit))

@@ -158,6 +158,14 @@
                     android:enabled="true"
                     android:text="@string/submit" />
 
+                <Button
+                    android:id="@+id/local_mode"
+                    style="@style/UlemiSecondaryButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/auth_button_gap"
+                    android:text="@string/local_mode" />
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

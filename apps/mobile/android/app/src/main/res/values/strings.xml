@@ -46,4 +46,6 @@
     <string name="link_cancelled">连接已取消或过期，请重试</string>
     <string name="registered">此邮箱已注册，请登录或重设密码</string>
     <string name="unknown_account">此邮箱还没有账号，请先注册</string>
+    <string name="local_mode">本机直接运行（连 GPT / AGY）</string>
+    <string name="embedded_error">本机引擎启动失败，请重试</string>
 </resources>

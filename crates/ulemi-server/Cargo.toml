@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[lib]
+name = "ulemi_server"
+path = "src/lib.rs"
+
 [[bin]]
 name = "ulemi"
 path = "src/main.rs"

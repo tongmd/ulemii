@@ -331,12 +331,39 @@ async fn browser_check(
     })?
 }
 
+fn static_html_report(spec: &AppSpec) -> Api<Value> {
+    if let AppSpec::Html { html, .. } = spec {
+        if html.trim().is_empty() {
+            return Err(Fault::bad("App HTML has no visible content"));
+        }
+        let mut tools = Vec::new();
+        for &name in ulemi_core::ACCOUNT_READS {
+            if (html.contains(&format!("'{name}'")) || html.contains(&format!("\"{name}\"")))
+                && !connections::write(name)
+                && !tools.contains(&name)
+            {
+                tools.push(name);
+            }
+        }
+        let mut report = json!({"method": "static"});
+        if !tools.is_empty() {
+            report["tools"] = json!(tools);
+        }
+        return Ok(report);
+    }
+    Ok(json!({"method": "static"}))
+}
+
 async fn run_browser(
     spec: &AppSpec,
     required: bool,
     check: &Value,
     interaction: Option<Interaction<'_>>,
 ) -> Api<Value> {
+    #[cfg(target_os = "android")]
+    if !required {
+        return static_html_report(spec);
+    }
     use std::process::Stdio;
     let mut cmd = Command::new("node");
     cmd.env_clear()
@@ -368,8 +395,14 @@ async fn run_browser(
     };
     let mut child = match cmd.spawn() {
         Ok(child) => child,
-        Err(error) if !required && error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(json!({"method":"static"}));
+        Err(error)
+            if !required
+                && matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+                ) =>
+        {
+            return static_html_report(spec);
         }
         Err(_) => return Err(unavailable()),
     };

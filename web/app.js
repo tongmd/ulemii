@@ -146,7 +146,8 @@ if (android) window.addEventListener('message',event => {
   phonePort = port;
   mobileRequest = (url,options) => new Promise((resolve,reject) => {
     const id = ++next;
-    const timeout = setTimeout(() => { requests.delete(id); reject(new Error(t('requestFailed'))); },45000);
+    const ms = /^\/api\/(?:desk|apps)(?:\/|\?|$)/.test(url) ? 135000 : 45000;
+    const timeout = setTimeout(() => { requests.delete(id); reject(new Error(t('requestFailed'))); },ms);
     requests.set(id,response => { clearTimeout(timeout); resolve(response); });
     port.postMessage(JSON.stringify({id,url,method:options.method,body:options.body}));
   });

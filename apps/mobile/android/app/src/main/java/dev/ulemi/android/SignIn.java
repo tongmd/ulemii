@@ -46,6 +46,7 @@ final class SignIn {
             });
         }
         click(R.id.submit, this::submit);
+        click(R.id.local_mode, owner::openLocalWorkspace);
         click(R.id.signup, () -> show(Step.SIGNUP, 0));
         click(R.id.forgot, () -> show(Step.RESET, 0));
         click(R.id.workspace, () -> show(Step.WORKSPACE, 0));
@@ -84,6 +85,7 @@ final class SignIn {
 
     private void buttons() {
         boolean login = step == Step.LOGIN;
+        visible(R.id.local_mode, login);
         visible(R.id.signup, login && allowEmail);
         visible(R.id.forgot, login && allowEmail);
         visible(R.id.google, login && google);

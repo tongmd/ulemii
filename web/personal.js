@@ -86,6 +86,8 @@ function initPersonal(){
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)return;
     if(drawerMode==='connections'&&!driveLinking)void safe(connectionsDrawer)();
+    if(drawerMode===tr('ChatGPT 账号','ChatGPT account'))void safe(chatgptDetail)();
+    if(drawerMode===tr('Antigravity 账号','Antigravity account'))void safe(agyDetail)();
     if(drawerMode===tr('这台手机','This phone'))void safe(phoneDetails)();
     if(phoneSpace)void taskSnapshot();
   });
@@ -180,6 +182,16 @@ async function restoreWorkspace(){
   if (callback.has('connected')) {
     const service=callback.get('connected'),reason=callback.get('reason');
     history.replaceState(null,'',location.pathname+location.hash);
+    if(service==='chatgpt'){
+      const cg=await api('/api/chatgpt').catch(()=>null);
+      if(cg?.connected)notice(tr('ChatGPT 账号已连接，全部功能已就绪。','ChatGPT account connected. All features are ready.'),true);
+      return safe(()=>chatgptDetail(cg))();
+    }
+    if(service==='agy'){
+      const ag=await api('/api/agy').catch(()=>null);
+      if(ag?.connected)notice(tr('Antigravity 账号已连接，全部功能已就绪。','Antigravity account connected. All features are ready.'),true);
+      return safe(()=>agyDetail(ag))();
+    }
     if(service==='drive'||(service==='error'&&['drive_scope_required','drive_exchange_failed'].includes(reason))){
       const services=await connectionsDrawer();
       if(drawerMode==='connections')driveFeedback(service==='error'?reason:verifiedDrive(services)?'connected':'unverified');
@@ -187,6 +199,14 @@ async function restoreWorkspace(){
     }
     if(service==='error') notice(tr('账号未连接，请重试。','Connection failed. Please retry.'));
     return safe(connectionsDrawer)();
+  }
+  if(location.hash==='#chatgpt'){
+    history.replaceState(null,'',location.pathname);
+    return safe(chatgptDetail)();
+  }
+  if(location.hash==='#agy'){
+    history.replaceState(null,'',location.pathname);
+    return safe(agyDetail)();
   }
   if(nativePhone && !location.hash && (!storedValue('onboarded',false)||storedValue('phoneSetup',null)) && !goal.value && !$('#drawer').open) welcomePhone();
 }
@@ -718,9 +738,10 @@ function signInDevice(title){
 async function connectionsDrawer(){
   const body=titled('connections');
   const loading=element('p','',t('working'));body.append(loading);
-  const [services,servers,status,info,methods,provider,multidrive]=await Promise.all([
+  const [services,servers,status,info,methods,provider,multidrive,chatgpt,agy]=await Promise.all([
     api('/api/connections'),api('/api/mcp'),readDeviceStatus(2500),api('/api/phone'),
-    api(methodsURL).catch(()=>null),api('/api/provider').catch(()=>null),api('/api/multidrive').catch(()=>null)
+    api(methodsURL).catch(()=>null),api('/api/provider').catch(()=>null),api('/api/multidrive').catch(()=>null),
+    api('/api/chatgpt').catch(()=>null),api('/api/agy').catch(()=>null)
   ]).catch(e=>{loading.textContent=e.message;return [];});
   if(!info||!loading.isConnected)return;
   loading.remove();loadDevice(info);
@@ -757,8 +778,29 @@ async function connectionsDrawer(){
     body.append(phones);
   }
   const on=group(),off=group();
+  if(chatgpt){
+    const cgTitle=tr('ChatGPT 账号','ChatGPT account');
+    const cgIdentity=chatgpt.email||(chatgpt.account_hint?'ID '+chatgpt.account_hint:tr('已授权','Authorized'));
+    const cgPlan=chatgpt.plan?String(chatgpt.plan).toUpperCase():'';
+    const cgDetail=chatgpt.connected
+      ? (chatgpt.active
+        ? [cgIdentity,cgPlan,chatgpt.model].filter(Boolean).join('  ')
+        : tr(`${cgIdentity}  点击切换启用`,`${cgIdentity}  Tap to activate`))
+      : tr('连接后直接使用对话、小应用与手机多虚拟屏','Use directly for chat, mini apps, and phone virtual screens');
+    (chatgpt.connected&&chatgpt.active?on:off).append(rowItem(cgTitle,cgDetail,()=>chatgptDetail(chatgpt)));
+  }
+  if(agy){
+    const agTitle=tr('Antigravity 账号','Antigravity account');
+    const agIdentity=agy.email||agy.project_id||tr('已授权','Authorized');
+    const agDetail=agy.connected
+      ? (agy.active
+        ? [agIdentity,'AGY',agy.model].filter(Boolean).join('  ')
+        : tr(`${agIdentity}  点击切换启用`,`${agIdentity}  Tap to activate`))
+      : tr('连接 Google Antigravity 直接使用全部功能与虚拟屏','Connect Google Antigravity for all features and virtual screens');
+    (agy.connected&&agy.active?on:off).append(rowItem(agTitle,agDetail,()=>agyDetail(agy)));
+  }
   // Keep the option to disconnect a previously configured service.
-  if(provider?.custom) {
+  if(provider?.custom && !chatgpt?.active && !agy?.active) {
     const disconnect=actionButton(tr('断开连接','Disconnect'),async()=>{
       if(!confirm(tr('之后的对话将由 Ulemii 的默认服务处理。继续吗？','Future conversations will use Ulemii’s default service. Continue?')))return;
       await api('/api/provider','PUT',{revision:provider.revision,custom:false});
@@ -1543,16 +1585,20 @@ function refreshConnectionCards(){
     if(!cards.length)return;
     const ids=cards.map(c=>c.dataset.target);
     const all=ids.includes('all');
-    const services=all||ids.some(id=>!id.startsWith('phone.')&&!id.startsWith('mcp:')&&id!=='multidrive');
-    const servers=all||ids.some(id=>!id.startsWith('phone.')&&!['drive','calendar','tasks','gmail','contacts','chat','multidrive'].includes(id));
+    const services=all||ids.some(id=>!id.startsWith('phone.')&&!id.startsWith('mcp:')&&id!=='multidrive'&&id!=='chatgpt'&&id!=='agy');
+    const servers=all||ids.some(id=>!id.startsWith('phone.')&&!['drive','calendar','tasks','gmail','contacts','chat','multidrive','chatgpt','agy'].includes(id));
     const multidriveNeeded=all||ids.includes('multidrive');
+    const chatgptNeeded=all||ids.includes('chatgpt');
+    const agyNeeded=all||ids.includes('agy');
     const phone=nativePhone&&(all||ids.some(id=>id.startsWith('phone.')));
-    const [accounts,extensions,status,info,multidrive]=await Promise.all([
+    const [accounts,extensions,status,info,multidrive,chatgpt,agy]=await Promise.all([
       services?api('/api/connections').catch(()=>null):[],
       servers?api('/api/mcp').catch(()=>null):[],
       nativePhone&&(phone||services&&(!iosPhone||ids.some(id=>id!=='drive')))?readDeviceStatus(2500):null,
       phone?api('/api/phone').catch(()=>null):null,
-      multidriveNeeded?api('/api/multidrive').catch(()=>null):null
+      multidriveNeeded?api('/api/multidrive').catch(()=>null):null,
+      chatgptNeeded?api('/api/chatgpt').catch(()=>null):null,
+      agyNeeded?api('/api/agy').catch(()=>null):null
     ]);
     if(revision!==connectionRevision||document.hidden)return;
     if(info&&!loadDevice(info))return;
@@ -1560,7 +1606,7 @@ function refreshConnectionCards(){
     const last=cards.at(-1),thread=last.closest('#desk-turns');
     const follow=thread && last.parentElement===thread.lastElementChild && last.querySelector('.link-hint') &&
       thread.scrollHeight-thread.scrollTop-thread.clientHeight<36;
-    for(const card of cards)if(card.isConnected)paintConnection(card,accounts,extensions,status,info,multidrive);
+    for(const card of cards)if(card.isConnected)paintConnection(card,accounts,extensions,status,info,multidrive,chatgpt,agy);
     if(follow){
       const frame=thread.getBoundingClientRect(),box=last.getBoundingClientRect();
       const turnStart=last.parentElement.getBoundingClientRect().top-frame.top-14;
@@ -1573,7 +1619,7 @@ window.addEventListener('pageshow',refreshConnectionCards);
 window.addEventListener('focus',refreshConnectionCards);
 document.addEventListener('visibilitychange',refreshConnectionCards);
 
-function paintConnection(card,accounts,servers,status,info,multidrive){
+function paintConnection(card,accounts,servers,status,info,multidrive,chatgpt,agy){
   const target=card.dataset.target, all=target==='all';
   const open=new Set([...card.querySelectorAll('details[open]')].map(d=>d.dataset.group));
   const first=!card.querySelector('details');
@@ -1618,6 +1664,30 @@ function paintConnection(card,accounts,servers,status,info,multidrive){
   }
   const serviceName=id=>strings[locale]?.['service_'+id];
   const accountTitle=tr('账号','Accounts');
+  if(target==='chatgpt'||(all&&chatgpt)){
+    const cgTitle=tr('ChatGPT 账号','ChatGPT account');
+    const cgDesc=!chatgpt ? null : chatgpt.connected&&chatgpt.active
+      ? [chatgpt.email||(chatgpt.account_hint?'ID '+chatgpt.account_hint:''),chatgpt.model].filter(Boolean).join('  ')
+      : chatgpt.connected ? tr('已授权，点击切换启用','Authorized, tap to activate')
+      : tr('驱动对话、小应用与手机多虚拟屏','Powers chat, mini apps, and virtual screens');
+    const cgRow=!chatgpt ? line(cgTitle,'failed')
+      : line(cgTitle,chatgpt.connected&&chatgpt.active?'connected':'off',
+          chatgpt.connected&&chatgpt.active?manage:connect,()=>chatgptDetail(chatgpt),cgDesc);
+    if(target==='chatgpt')groups.push(cgRow);
+    else groupRows('chatgpt',cgTitle,[cgRow]);
+  }
+  if(target==='agy'||(all&&agy)){
+    const agTitle=tr('Antigravity 账号','Antigravity account');
+    const agDesc=!agy ? null : agy.connected&&agy.active
+      ? [agy.email||agy.project_id||'',agy.model].filter(Boolean).join('  ')
+      : agy.connected ? tr('已授权，点击切换启用','Authorized, tap to activate')
+      : tr('驱动对话、小应用与手机多虚拟屏','Powers chat, mini apps, and virtual screens');
+    const agRow=!agy ? line(agTitle,'failed')
+      : line(agTitle,agy.connected&&agy.active?'connected':'off',
+          agy.connected&&agy.active?manage:connect,()=>agyDetail(agy),agDesc);
+    if(target==='agy')groups.push(agRow);
+    else groupRows('agy',agTitle,[agRow]);
+  }
   if(all||serviceName(target)){
     const rows=accounts?.filter(r=>all||target===r.id).map(r=>{
       const title=serviceName(r.id)||r.id;
@@ -1711,17 +1781,480 @@ async function deskDeviceStatus(){
   };
 }
 
+function chatgptBrandIcon(){
+  const wrap=element('div','md-icon');
+  const svg=svgNode('svg',{viewBox:'0 0 52 52',width:'52',height:'52','aria-hidden':'true'});
+  svg.append(svgNode('rect',{x:0,y:0,width:52,height:52,rx:14,fill:'#10A37F'}));
+  const g=svgNode('g',{fill:'none',stroke:'#FFFFFF','stroke-width':'2.2','stroke-linecap':'round','stroke-linejoin':'round'});
+  for(let deg=0;deg<360;deg+=60){
+    g.append(svgNode('rect',{x:21,y:10.5,width:10,height:18,rx:5,transform:`rotate(${deg} 26 26)`}));
+  }
+  svg.append(g);
+  wrap.append(svg);
+  return wrap;
+}
+
+let chatgptPollTimer;
+async function openExternalUrl(url){
+  if(nativePhone){
+    try{
+      await phoneRequest('openExternal',{url});
+      return;
+    }catch{}
+  }
+  const win=window.open(url,'_blank','noopener');
+  if(!win)location.assign(url);
+}
+
+async function chatgptDetail(initial){
+  clearInterval(chatgptPollTimer);
+  const title=tr('ChatGPT 账号','ChatGPT account');
+  const body=titled(title);
+  body.append(goConnections());
+  const cg=await api('/api/chatgpt').catch(()=>initial);
+  if(!body.isConnected||!$('#drawer').open||!cg)return;
+
+  const card=element('section','cg-card');
+  const head=element('header','md-head');
+  head.append(chatgptBrandIcon());
+  const headText=element('div','md-head-text');
+  const eyebrow=element('div','md-eyebrow');
+  eyebrow.append(
+    element('span','md-eyebrow-app','OpenAI OAuth'),
+    element('span','md-eyebrow-status',cg.connected
+      ? (cg.active?tr('已接管全部功能','Active across Ulemii'):tr('已授权待启用','Authorized'))
+      : tr('免密钥直连','Direct sign-in'))
+  );
+  headText.append(eyebrow,element('h3','md-title',cg.email||title));
+  head.append(headText);
+  card.append(head);
+
+  const desc=cg.connected
+    ? tr('当前账号同时驱动 Ulemii 对话、小应用生成与修改、定时任务，以及手机多虚拟屏并行浏览。令牌到期会自动静默刷新。',
+        'This account powers Ulemii chat, mini app creation and revision, scheduled tasks, and parallel phone virtual-screen browsing with automatic token refresh.')
+    : tr('登录一次你的 ChatGPT 账号，即可直接解锁 Ulemii 全部对话、小应用生成与手机多虚拟屏代刷能力，无需连接电脑或填写密钥。',
+        'Sign in once with your ChatGPT account to unlock all Ulemii conversations, mini app creation, and parallel phone virtual screens without a computer or API key.');
+  card.append(element('p','cg-desc',desc));
+
+  if(cg.connected){
+    const specs=element('div','cg-specs');
+    const addSpec=(k,v)=>{
+      if(!v)return;
+      const row=element('div','cg-spec-row');
+      row.append(element('span','cg-spec-key',k),element('strong','cg-spec-val',v));
+      specs.append(row);
+    };
+    addSpec(tr('绑定身份','Account'),cg.email||(cg.account_hint?'ID '+cg.account_hint:tr('已验证账号','Verified account')));
+    if(cg.plan)addSpec(tr('订阅方案','Plan'),String(cg.plan).toUpperCase());
+    addSpec(tr('能力范围','Coverage'),cg.multidrive_shared
+      ? tr('对话  小应用  定时任务  手机多虚拟屏','Chat  Mini apps  Schedules  Phone virtual screens')
+      : tr('对话  小应用  定时任务','Chat  Mini apps  Schedules'));
+    card.append(specs);
+  }
+
+  let chosenModel=cg.model||'gpt-5.4';
+  const models=Array.isArray(cg.models)&&cg.models.length?cg.models:['gpt-5.4','gpt-5.4-mini','gpt-5.3-codex'];
+  const modelWrap=element('div','cg-model-block');
+  modelWrap.append(element('span','cg-label',tr('默认模型','Default model')));
+  const pills=element('div','md-pills');
+  const syncPills=()=>{
+    for(const btn of pills.children){
+      const on=btn.dataset.model===chosenModel;
+      btn.setAttribute('aria-selected',String(on));
+      btn.setAttribute('aria-pressed',String(on));
+    }
+  };
+  for(const slug of models){
+    const pill=button(slug,'md-pill',async()=>{
+      if(chosenModel===slug&&(!cg.connected||cg.active))return;
+      chosenModel=slug;
+      syncPills();
+      if(cg.connected){
+        const updated=await api('/api/chatgpt','PUT',{model:slug,active:true});
+        notice(tr(`已切换为 ${slug}`,`Switched to ${slug}`),true);
+        if(body.isConnected&&$('#drawer').open)await chatgptDetail(updated);
+      }
+    });
+    pill.dataset.model=slug;
+    pills.append(pill);
+  }
+  syncPills();
+  modelWrap.append(pills);
+  card.append(modelWrap);
+
+  const waitNote=element('p','cg-wait');
+  waitNote.hidden=!cg.pending;
+  if(cg.pending)waitNote.textContent=tr('正在等待浏览器完成登录，授权后此处会自动更新…','Waiting for browser sign-in. This panel updates automatically…');
+  card.append(waitNote);
+
+  const startPolling=()=>{
+    clearInterval(chatgptPollTimer);
+    chatgptPollTimer=setInterval(async()=>{
+      if(!body.isConnected||!$('#drawer').open){clearInterval(chatgptPollTimer);return;}
+      const next=await api('/api/chatgpt').catch(()=>null);
+      if(next?.connected){
+        clearInterval(chatgptPollTimer);
+        notice(tr('ChatGPT 账号已连接，全部功能已就绪。','ChatGPT account connected. All features are ready.'),true);
+        refreshConnectionCards();
+        if(body.isConnected&&$('#drawer').open)await chatgptDetail(next);
+      }
+    },2000);
+  };
+  if(cg.pending)startPolling();
+
+  const actions=element('div','cg-actions');
+  if(!cg.connected){
+    actions.append(actionButton(tr('登录并连接 ChatGPT','Sign in with ChatGPT'),async()=>{
+      const started=await api('/api/chatgpt/start','POST',{model:chosenModel});
+      waitNote.textContent=started.callback_listening
+        ? tr('已在浏览器打开登录页，完成授权后会自动返回并启用全部功能…','Sign-in opened in browser. Ulemii will connect automatically once authorized…')
+        : tr('已在浏览器打开登录页，完成后可将回调链接粘贴到下方完成连接。','Sign-in opened in browser. Paste the callback URL below after authorizing.');
+      waitNote.hidden=false;
+      startPolling();
+      await openExternalUrl(started.authorize_url);
+    },'primary'));
+    if(cg.can_import_codex){
+      actions.append(actionButton(tr('使用本机已登录凭证','Use signed-in local credentials'),async()=>{
+        const imported=await api('/api/chatgpt/import','POST',{model:chosenModel});
+        notice(tr('已连接本机 ChatGPT 账号。','Connected local ChatGPT account.'),true);
+        refreshConnectionCards();
+        if(body.isConnected&&$('#drawer').open)await chatgptDetail(imported);
+      },'quiet'));
+    }
+  }else{
+    if(!cg.active){
+      actions.append(actionButton(tr('启用此账号接管全部功能','Activate for all features'),async()=>{
+        const updated=await api('/api/chatgpt','PUT',{active:true,model:chosenModel});
+        notice(tr('已启用 ChatGPT 账号。','ChatGPT account activated.'),true);
+        refreshConnectionCards();
+        if(body.isConnected&&$('#drawer').open)await chatgptDetail(updated);
+      },'primary'));
+    }
+    actions.append(actionButton(tr('重新授权','Reconnect'),async()=>{
+      const started=await api('/api/chatgpt/start','POST',{model:chosenModel});
+      waitNote.textContent=tr('正在等待浏览器完成重新授权…','Waiting for browser re-authorization…');
+      waitNote.hidden=false;
+      startPolling();
+      await openExternalUrl(started.authorize_url);
+    },'quiet'));
+    actions.append(actionButton(tr('断开连接','Disconnect'),async()=>{
+      clearInterval(chatgptPollTimer);
+      await api('/api/chatgpt','DELETE');
+      refreshConnectionCards();
+      if(body.isConnected&&$('#drawer').open)await connectionsDrawer();
+    },'quiet'));
+  }
+  card.append(actions);
+
+  if(!cg.connected){
+    const manual=element('details','cg-manual');
+    manual.append(element('summary','',tr('手动粘贴回调链接','Paste callback URL manually')));
+    const manualBox=element('div','cg-manual-body');
+    const cbInput=element('input');
+    cbInput.type='url';
+    cbInput.autocomplete='off';
+    cbInput.spellcheck=false;
+    cbInput.placeholder='http://localhost:1455/auth/callback?code=...';
+    cbInput.setAttribute('aria-label',tr('授权回调链接','Authorization callback URL'));
+    manualBox.append(
+      element('p','',tr('若浏览器与当前工作区不在同一设备，复制登录完成后的 localhost 回调地址粘贴到此处即可。',
+        'If your browser is on another device, copy the localhost callback URL after signing in and paste it here.')),
+      cbInput,
+      actionButton(tr('验证并完成连接','Verify and connect'),async()=>{
+        const val=cbInput.value.trim();
+        if(!val)return cbInput.focus();
+        const linked=await api('/api/chatgpt/exchange','POST',{callback:val,model:chosenModel});
+        clearInterval(chatgptPollTimer);
+        cbInput.value='';
+        notice(tr('ChatGPT 账号已连接，全部功能已就绪。','ChatGPT account connected. All features are ready.'),true);
+        refreshConnectionCards();
+        if(body.isConnected&&$('#drawer').open)await chatgptDetail(linked);
+      },'primary')
+    );
+    manual.append(manualBox);
+    card.append(manual);
+  }
+
+  body.append(card);
+}
+
+function agyBrandIcon(){
+  const wrap=element('div','md-icon');
+  const svg=svgNode('svg',{viewBox:'0 0 52 52',width:'52',height:'52','aria-hidden':'true'});
+  svg.append(
+    svgNode('rect',{x:0,y:0,width:52,height:52,rx:14,fill:'#162032'}),
+    svgNode('ellipse',{cx:26,cy:26,rx:16,ry:7.2,fill:'none',stroke:'#69B4FF','stroke-width':'1.9',transform:'rotate(-28 26 26)'}),
+    svgNode('path',{d:'M26 11.5 C27.8 20.5 31.5 24.2 40.5 26 C31.5 27.8 27.8 31.5 26 40.5 C24.2 31.5 20.5 27.8 11.5 26 C20.5 24.2 24.2 20.5 26 11.5 Z',fill:'#FFFFFF'})
+  );
+  wrap.append(svg);
+  return wrap;
+}
+
+let agyPollTimer;
+async function agyDetail(initial){
+  clearInterval(agyPollTimer);
+  const title=tr('Antigravity 账号','Antigravity account');
+  const body=titled(title);
+  body.append(goConnections());
+  const ag=await api('/api/agy').catch(()=>initial);
+  if(!body.isConnected||!$('#drawer').open||!ag)return;
+
+  const card=element('section','cg-card');
+  const head=element('header','md-head');
+  head.append(agyBrandIcon());
+  const headText=element('div','md-head-text');
+  const eyebrow=element('div','md-eyebrow');
+  eyebrow.append(
+    element('span','md-eyebrow-app','Google Antigravity'),
+    element('span','md-eyebrow-status',ag.connected
+      ? (ag.active?tr('已接管全部功能','Active across Ulemii'):tr('已授权待启用','Authorized'))
+      : tr('免密钥直连','Direct sign-in'))
+  );
+  headText.append(eyebrow,element('h3','md-title',ag.email||title));
+  head.append(headText);
+  card.append(head);
+
+  const desc=ag.connected
+    ? tr('当前 Antigravity 账号同时驱动 Ulemii 对话、小应用生成与修改、定时任务，以及手机多虚拟屏多模态并行浏览。令牌到期会自动静默刷新，也可随时与 ChatGPT 账号一键切换。',
+        'This Antigravity account powers Ulemii chat, mini app creation and revision, scheduled tasks, and multimodal phone virtual-screen browsing with automatic token refresh.')
+    : tr('登录一次 Google Antigravity 账号，即可直接调用 Gemini 与 Claude 模型解锁 Ulemii 全部对话、小应用生成与手机多虚拟屏代刷能力，无需填写 API 密钥。',
+        'Sign in once with your Google Antigravity account to unlock Gemini and Claude across Ulemii chat, mini apps, and parallel phone virtual screens without API keys.');
+  card.append(element('p','cg-desc',desc));
+
+  if(ag.connected){
+    const specs=element('div','cg-specs');
+    const addSpec=(k,v)=>{
+      if(!v)return;
+      const row=element('div','cg-spec-row');
+      row.append(element('span','cg-spec-key',k),element('strong','cg-spec-val',v));
+      specs.append(row);
+    };
+    addSpec(tr('绑定身份','Account'),ag.email||tr('已验证 Google 账号','Verified Google account'));
+    if(ag.project_id)addSpec(tr('工作空间项目','Project'),ag.project_id);
+    addSpec(tr('能力范围','Coverage'),ag.multidrive_shared
+      ? tr('对话  小应用  定时任务  手机多虚拟屏','Chat  Mini apps  Schedules  Phone virtual screens')
+      : tr('对话  小应用  定时任务','Chat  Mini apps  Schedules'));
+    card.append(specs);
+  }
+
+  let chosenModel=ag.model||'gemini-3.1-pro-high';
+  const models=Array.isArray(ag.models)&&ag.models.length
+    ? ag.models
+    : ['gemini-3.1-pro-high','gemini-3-flash','claude-opus-4-6-thinking','claude-sonnet-4-6'];
+  const modelWrap=element('div','cg-model-block');
+  modelWrap.append(element('span','cg-label',tr('默认模型','Default model')));
+  const pills=element('div','md-pills');
+  const syncPills=()=>{
+    for(const btn of pills.children){
+      const on=btn.dataset.model===chosenModel;
+      btn.setAttribute('aria-selected',String(on));
+      btn.setAttribute('aria-pressed',String(on));
+    }
+  };
+  for(const slug of models){
+    const pill=button(slug,'md-pill',async()=>{
+      if(chosenModel===slug&&(!ag.connected||ag.active))return;
+      chosenModel=slug;
+      syncPills();
+      if(ag.connected){
+        const updated=await api('/api/agy','PUT',{model:slug,active:true});
+        notice(tr(`已切换为 ${slug}`,`Switched to ${slug}`),true);
+        if(body.isConnected&&$('#drawer').open)await agyDetail(updated);
+      }
+    });
+    pill.dataset.model=slug;
+    pills.append(pill);
+  }
+  syncPills();
+  modelWrap.append(pills);
+  card.append(modelWrap);
+
+  let clientIdInput=null, clientSecretInput=null;
+  if(!ag.connected && ag.oauth_configured===false){
+    const cfgGrid=element('div','cg-pair-grid');
+    const mk=(label,ph,type='text')=>{
+      const wrap=element('label','cg-field');
+      wrap.append(element('span','',label));
+      const inp=element('input');
+      inp.type=type;
+      inp.autocomplete='off';
+      inp.spellcheck=false;
+      inp.placeholder=ph;
+      inp.setAttribute('aria-label',label);
+      wrap.append(inp);
+      cfgGrid.append(wrap);
+      return inp;
+    };
+    clientIdInput=mk('OAuth Client ID','*.apps.googleusercontent.com');
+    clientSecretInput=mk(tr('Client Secret（选填）','Client Secret (optional)'),tr('桌面端客户端密钥','Desktop client secret'),'password');
+    card.append(cfgGrid);
+  }
+
+  const waitNote=element('p','cg-wait');
+  waitNote.hidden=!ag.pending;
+  if(ag.pending)waitNote.textContent=tr('正在等待浏览器完成 Google 授权，完成后此处会自动更新…','Waiting for Google sign-in. This panel updates automatically…');
+  card.append(waitNote);
+
+  const startPolling=()=>{
+    clearInterval(agyPollTimer);
+    agyPollTimer=setInterval(async()=>{
+      if(!body.isConnected||!$('#drawer').open){clearInterval(agyPollTimer);return;}
+      const next=await api('/api/agy').catch(()=>null);
+      if(next?.connected){
+        clearInterval(agyPollTimer);
+        notice(tr('Antigravity 账号已连接，全部功能已就绪。','Antigravity account connected. All features are ready.'),true);
+        refreshConnectionCards();
+        if(body.isConnected&&$('#drawer').open)await agyDetail(next);
+      }
+    },2000);
+  };
+  if(ag.pending)startPolling();
+
+  const actions=element('div','cg-actions');
+  if(!ag.connected){
+    if(ag.oauth_configured!==false || clientIdInput){
+      actions.append(actionButton(tr('登录并连接 Antigravity','Sign in with Antigravity'),async()=>{
+        const payload={model:chosenModel};
+        if(clientIdInput){
+          if(!clientIdInput.value.trim())return clientIdInput.focus();
+          payload.client_id=clientIdInput.value.trim();
+          if(clientSecretInput?.value.trim())payload.client_secret=clientSecretInput.value.trim();
+        }
+        const started=await api('/api/agy/start','POST',payload);
+        waitNote.textContent=started.callback_listening
+          ? tr('已在浏览器打开 Google 授权页，完成后会自动返回并启用全部功能…','Google sign-in opened in browser. Ulemii will connect automatically once authorized…')
+          : tr('已在浏览器打开 Google 授权页，完成后可将回调链接粘贴到下方完成连接。','Google sign-in opened in browser. Paste the callback URL below after authorizing.');
+        waitNote.hidden=false;
+        startPolling();
+        await openExternalUrl(started.authorize_url);
+      },'primary'));
+    }
+    if(ag.can_import_local){
+      actions.append(actionButton(tr('使用本机已登录凭证','Use signed-in local credentials'),async()=>{
+        const imported=await api('/api/agy/import','POST',{model:chosenModel});
+        notice(tr('已连接本机 Antigravity 账号。','Connected local Antigravity account.'),true);
+        refreshConnectionCards();
+        if(body.isConnected&&$('#drawer').open)await agyDetail(imported);
+      },'quiet'));
+    }
+  }else{
+    if(!ag.active){
+      actions.append(actionButton(tr('启用此账号接管全部功能','Activate for all features'),async()=>{
+        const updated=await api('/api/agy','PUT',{active:true,model:chosenModel});
+        notice(tr('已切换为 Antigravity 账号。','Antigravity account activated.'),true);
+        refreshConnectionCards();
+        if(body.isConnected&&$('#drawer').open)await agyDetail(updated);
+      },'primary'));
+    }
+    if(ag.oauth_configured!==false){
+      actions.append(actionButton(tr('重新授权','Reconnect'),async()=>{
+        const started=await api('/api/agy/start','POST',{model:chosenModel});
+        waitNote.textContent=tr('正在等待浏览器完成重新授权…','Waiting for browser re-authorization…');
+        waitNote.hidden=false;
+        startPolling();
+        await openExternalUrl(started.authorize_url);
+      },'quiet'));
+    }
+    actions.append(actionButton(tr('断开连接','Disconnect'),async()=>{
+      clearInterval(agyPollTimer);
+      await api('/api/agy','DELETE');
+      refreshConnectionCards();
+      if(body.isConnected&&$('#drawer').open)await connectionsDrawer();
+    },'quiet'));
+  }
+  card.append(actions);
+
+  if(!ag.connected){
+    const manual=element('details','cg-manual');
+    manual.append(element('summary','',tr('手动粘贴回调链接','Paste callback URL manually')));
+    const manualBox=element('div','cg-manual-body');
+    const cbInput=element('input');
+    cbInput.type='url';
+    cbInput.autocomplete='off';
+    cbInput.spellcheck=false;
+    cbInput.placeholder='http://localhost:51121/oauth-callback?code=...';
+    cbInput.setAttribute('aria-label',tr('授权回调链接','Authorization callback URL'));
+    manualBox.append(
+      element('p','',tr('若浏览器与当前工作区不在同一设备，复制授权完成后的 localhost 回调地址粘贴到此处即可。',
+        'If your browser is on another device, copy the localhost callback URL after signing in and paste it here.')),
+      cbInput,
+      actionButton(tr('验证并完成连接','Verify and connect'),async()=>{
+        const val=cbInput.value.trim();
+        if(!val)return cbInput.focus();
+        const linked=await api('/api/agy/exchange','POST',{callback:val,model:chosenModel});
+        clearInterval(agyPollTimer);
+        cbInput.value='';
+        notice(tr('Antigravity 账号已连接，全部功能已就绪。','Antigravity account connected. All features are ready.'),true);
+        refreshConnectionCards();
+        if(body.isConnected&&$('#drawer').open)await agyDetail(linked);
+      },'primary')
+    );
+    manual.append(manualBox);
+    card.append(manual);
+  }
+
+  body.append(card);
+}
+
+window.openModelConnect=()=>{
+  void safe(async()=>{
+    const [cg,ag]=await Promise.all([
+      api('/api/chatgpt').catch(()=>null),
+      api('/api/agy').catch(()=>null)
+    ]);
+    if(cg?.active || ag?.active)return;
+    await connectionsDrawer();
+  })();
+};
+window.openChatGptConnect=()=>{
+  void safe(async()=>{
+    const cg=await api('/api/chatgpt').catch(()=>null);
+    if(!cg?.connected||!cg?.active)await chatgptDetail(cg);
+  })();
+};
+window.openAgyConnect=()=>{
+  void safe(async()=>{
+    const ag=await api('/api/agy').catch(()=>null);
+    if(!ag?.connected||!ag?.active)await agyDetail(ag);
+  })();
+};
+window.onChatGptCallback=()=>{
+  void safe(async()=>{
+    const cg=await api('/api/chatgpt').catch(()=>null);
+    if(cg?.connected){
+      clearInterval(chatgptPollTimer);
+      notice(tr('ChatGPT 账号已连接，全部功能已就绪。','ChatGPT account connected. All features are ready.'),true);
+      refreshConnectionCards();
+      if($('#drawer').open)await chatgptDetail(cg);
+    }
+  })();
+};
+window.onAgyCallback=()=>{
+  void safe(async()=>{
+    const ag=await api('/api/agy').catch(()=>null);
+    if(ag?.connected){
+      clearInterval(agyPollTimer);
+      notice(tr('Antigravity 账号已连接，全部功能已就绪。','Antigravity account connected. All features are ready.'),true);
+      refreshConnectionCards();
+      if($('#drawer').open)await agyDetail(ag);
+    }
+  })();
+};
+
 async function multidriveDetail(initial){
   const mdTitle=tr('手机多虚拟屏应用','Phone virtual-screen apps');
   const body=titled(mdTitle);
   body.append(goConnections());
-  const md=await api('/api/multidrive').catch(()=>initial);
+  const [md,localMd]=await Promise.all([
+    api('/api/multidrive').catch(()=>initial),
+    nativePhone?phoneRequest('multidriveStatus').catch(()=>null):Promise.resolve(null)
+  ]);
   if(!body.isConnected||!$('#drawer').open||!md)return;
   const summary=md.enabled
     ? (md.healthy
       ? tr(`已连接 ${md.devices||0} 台安卓手机，当前活跃虚拟屏 ${md.active_lanes||0} 个。手机上所有已登录应用均可在独立虚拟屏中并行读取，也可直接作为小应用的数据源。`,
           `${md.devices||0} Android phone(s) connected with ${md.active_lanes||0} active virtual screen(s). Any signed-in phone app can be browsed in isolated virtual screens or power a mini app.`)
-      : tr('虚拟屏通道已开启，等待手机与 multiDrive 服务就绪。','Virtual screen channel is enabled and waiting for a connected phone.'))
+      : tr('虚拟屏通道已开启，等待本机无线调试或手机连接就绪。','Virtual screen channel is enabled and waiting for on-device wireless debugging or phone connection.'))
     : tr('已暂停访问手机虚拟屏。开启后可在对话和小应用中并行读取手机已登录应用。','Phone virtual screens are paused. Enable to use signed-in phone apps in chat and mini apps.');
   body.append(element('p','',summary));
   if(md.last_used)body.append(element('small','',lastUse(md.last_used)));
@@ -1742,6 +2275,75 @@ async function multidriveDetail(initial){
     },'primary'));
   }
   body.append(controls);
+
+  if(md.local_control){
+    const pairCard=element('section','cg-card');
+    const pairHead=element('header','md-head');
+    pairHead.append(multidriveAppIcon('multi'));
+    const pairText=element('div','md-head-text');
+    const pairEyebrow=element('div','md-eyebrow');
+    pairEyebrow.append(
+      element('span','md-eyebrow-app',tr('本机免电脑直连','On-device wireless control')),
+      element('span','md-eyebrow-status',md.devices>0?tr('本机虚拟屏已连通','Connected on this phone'):tr('首次仅需配对一次','One-time pairing'))
+    );
+    pairText.append(pairEyebrow,element('h3','md-title',tr('无线调试配对','Wireless debugging')));
+    pairHead.append(pairText);
+    pairCard.append(pairHead);
+    pairCard.append(element('p','cg-desc',tr(
+      '在系统「开发者选项 → 无线调试」点选「使用配对码配对设备」，通过分屏查看六位配对码与端口填入下方。配对一次后本机即可直接开启多个独立虚拟屏。',
+      'In Developer Options → Wireless Debugging, tap Pair device with pairing code, view the 6-digit code in split-screen, and enter it below. Once paired, virtual screens run directly on this phone.'
+    )));
+    if(nativePhone){
+      pairCard.append(actionsLine(
+        actionButton(tr('打开系统无线调试设置','Open Wireless Debugging'),()=>phoneRequest('wirelessSettings'),'quiet')
+      ));
+    }
+    const grid=element('div','cg-pair-grid');
+    const mkField=(label,val,ph)=>{
+      const wrap=element('label','cg-field');
+      wrap.append(element('span','',label));
+      const inp=element('input');
+      inp.type='text';
+      inp.inputMode='numeric';
+      inp.autocomplete='off';
+      inp.maxLength=21;
+      inp.value=val||'';
+      inp.placeholder=ph;
+      inp.setAttribute('aria-label',label);
+      wrap.append(inp);
+      grid.append(wrap);
+      return inp;
+    };
+    const pairPort=mkField(tr('配对端口','Pairing port'),localMd?.pairPort?String(localMd.pairPort):'',tr('如 37821','e.g. 37821'));
+    const pairCode=mkField(tr('六位配对码','6-digit code'),'',tr('6 位数字','6 digits'));
+    const connectPort=mkField(tr('无线调试端口','Debugging port'),localMd?.connectPort?String(localMd.connectPort):'',tr('选填，自动识别','Optional'));
+    pairCard.append(grid);
+    const pairActions=element('div','cg-actions');
+    pairActions.append(
+      actionButton(tr('配对并连接本机','Pair and connect'),async()=>{
+        if(!pairPort.value.trim())return pairPort.focus();
+        if(!pairCode.value.trim())return pairCode.focus();
+        await api('/api/multidrive/pair','POST',{
+          pair_port:pairPort.value.trim(),
+          code:pairCode.value.trim(),
+          connect_port:connectPort.value.trim()||undefined
+        });
+        pairCode.value='';
+        notice(tr('本机无线调试已配对连通，虚拟屏随时可用。','Wireless debugging paired and connected.'),true);
+        if(body.isConnected&&$('#drawer').open)await multidriveDetail();
+      },'primary'),
+      actionButton(tr('直接连接调试端口','Connect port'),async()=>{
+        const portVal=connectPort.value.trim()||pairPort.value.trim();
+        if(!portVal)return connectPort.focus();
+        await api('/api/multidrive/connect','POST',{port:portVal});
+        notice(tr('已连接本机无线调试端口。','Connected to wireless debugging port.'),true);
+        if(body.isConnected&&$('#drawer').open)await multidriveDetail();
+      },'quiet')
+    );
+    pairCard.append(pairActions);
+    body.append(pairCard);
+  }
+
   if(Array.isArray(md.apps)&&md.apps.length){
     body.append(element('h3','',tr(`已发现的手机应用（${md.apps_count||md.apps.length}）`,`Discovered phone apps (${md.apps_count||md.apps.length})`)));
     const chips=element('div','md-apps-list');

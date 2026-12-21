@@ -3,10 +3,14 @@ on:
   push:
     paths:
       - 'apps/mobile/**'
+      - 'crates/**'
+      - 'web/**'
       - '.github/workflows/mobile.yml'
   pull_request:
     paths:
       - 'apps/mobile/**'
+      - 'crates/**'
+      - 'web/**'
       - '.github/workflows/mobile.yml'
   workflow_dispatch:
 permissions:
@@ -73,19 +77,33 @@ jobs:
           retention-days: 7
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
       - uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools platforms;android-35 build-tools;35.0.0
-      - name: Build and lint Ulemi
+          packages: platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018
+      - name: Cross-compile embedded Ulemii and multiDrive JNI library
+        run: |
+          NDK_BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android26-clang"
+          cargo build --locked --release -p ulemi-android --target aarch64-linux-android
+          mkdir -p apps/mobile/android/app/src/main/jniLibs/arm64-v8a
+          cp target/aarch64-linux-android/release/libulemi_android.so \
+            apps/mobile/android/app/src/main/jniLibs/arm64-v8a/libulemi_android.so
+      - name: Build, test, and lint Ulemi Android APK
         working-directory: apps/mobile/android
-        run: ./gradlew --no-daemon assembleDebug assembleRelease lintDebug
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleRelease lintDebug
       - uses: actions/upload-artifact@v4
         with:
           name: Ulemi-android-debug

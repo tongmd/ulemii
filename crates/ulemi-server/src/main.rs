@@ -1,8 +1,8 @@
-mod api;
 mod bench;
 
 use clap::{Parser, Subcommand};
 use std::{net::IpAddr, path::PathBuf};
+use ulemi_server::api;
 use ulemi_store::Store;
 
 #[derive(Parser)]
