@@ -657,8 +657,11 @@ impl Session<'_> {
     async fn respond(&mut self, spec: &Value) -> Api<String> {
         let (state, id, turn, version) = (self.state, self.id, self.turn, self.version);
         let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
-        let mut reads =
-            actions::account_reads(self.row["user_chat"] == true, || connections::active(state));
+        let mut reads = actions::account_reads(self.row["user_chat"] == true, || {
+            let mut active = connections::active(state);
+            active.extend(multidrive::definitions(state));
+            active
+        });
         let settings = studio::load(&state.store);
         self.row["revision"] = json!(settings.revision);
         self.row["model"] = json!(state.model.name);
@@ -679,10 +682,9 @@ impl Session<'_> {
                         && v["action"].is_null()
                         && !v["tools"].as_array().is_some_and(|tools| {
                             tools.iter().any(|tool| {
-                                tool["name"]
-                                    .as_str()
-                                    .and_then(connections::service)
-                                    .is_some()
+                                tool["name"].as_str().is_some_and(|n| {
+                                    connections::service(n).is_some() || multidrive::is_tool(n)
+                                })
                             })
                         })
                 })
@@ -743,6 +745,27 @@ impl Session<'_> {
                         || (private && lookup::network(name)) =>
                     {
                         Err("Tool unavailable for this app or step".into())
+                    }
+                    _ if multidrive::is_tool(name) => {
+                        if !reads.iter().any(|t| t["function"]["name"] == name) {
+                            Err("Virtual screen tool unavailable".into())
+                        } else {
+                            if table_item(&state.store, Table::Apps, id)?["version"] != version {
+                                return Err(Error::Conflict.into());
+                            }
+                            let expected = multidrive::revision(state);
+                            let request_id = format!("run-{id}-{}", new_id());
+                            let outcome = tokio::select! {
+                                biased;
+                                _=self.stop.wait_for(|v|*v)=>return Err(upstream("Stopped")),
+                                result=tokio::time::timeout_at(deadline,multidrive::app_tool(state,&request_id,name,&args))=>
+                                    result.unwrap_or_else(|_|Err("Virtual screen lookup timed out".into())),
+                            };
+                            if !multidrive::unchanged(state, &expected) {
+                                return Err(Error::Conflict.into());
+                            }
+                            outcome
+                        }
                     }
                     _ if service.is_some() => {
                         if !reads.iter().any(|t| t["function"]["name"] == name)

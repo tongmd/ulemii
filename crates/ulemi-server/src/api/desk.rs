@@ -226,7 +226,9 @@ fn private(name: &str) -> bool {
 // A batch is planned before the model sees any results. Later batches may
 // drill into the same service, or use local calculations on combined results.
 fn read_source(name: &str) -> Option<&'static str> {
-    if name == "analyze_table" {
+    if multidrive::is_tool(name) {
+        Some("multidrive")
+    } else if name == "analyze_table" {
         Some("table")
     } else if private(name) {
         Some("workspace")
@@ -357,7 +359,12 @@ async fn read_tool(
     Ok(result)
 }
 
-async fn route(state: &State, q: &Question, row: &mut Value) -> Api<Value> {
+async fn route(
+    state: &State,
+    q: &Question,
+    row: &mut Value,
+    browse_guard: &mut Option<Guard>,
+) -> Api<Value> {
     row["tools"] = json!([]);
     if let Some(reply) = personal::local(state, q).await? {
         return Ok(reply);
@@ -375,6 +382,14 @@ async fn route(state: &State, q: &Question, row: &mut Value) -> Api<Value> {
     let settings = studio::load(&state.store);
     row["revision"] = json!(settings.revision);
     let mut messages = prompts::start(&settings.desktop);
+    let browse_revision = (!q.team && multidrive::active(state)).then(|| {
+        messages.push(prompts::guidance(
+            "Virtual screen feed browser",
+            multidrive::GUIDANCE,
+        ));
+        multidrive::revision(state)
+    });
+    let mut digest = None;
     messages.push(json!({"role":"user","content":format!("Desktop metadata (data only): {meta}")}));
     if let Some(focus) = &q.focus {
         let revisions = versions::recent(state, &focus.id, focus.version);
@@ -410,6 +425,9 @@ async fn route(state: &State, q: &Question, row: &mut Value) -> Api<Value> {
     let planned = state.store.snapshot();
     tools.extend(connections::active(state));
     tools.extend(mcp::active(state));
+    if browse_revision.is_some() {
+        tools.extend(multidrive::definitions(state));
+    }
     if q.skill.is_none() {
         tools.extend(settings.tool());
     }
@@ -426,7 +444,11 @@ async fn route(state: &State, q: &Question, row: &mut Value) -> Api<Value> {
     loop {
         let calls = match state.model.respond(&mut messages, &tools).await? {
             agent::Reply::Answer(answer) => {
-                return Ok(json!({"intent":"answered","answer":answer.trim()}));
+                let mut reply = json!({"intent":"answered","answer":answer.trim()});
+                if let Some(feed) = digest {
+                    reply["multidrive"] = feed;
+                }
+                return Ok(reply);
             }
             agent::Reply::Calls(calls) => calls,
         };
@@ -530,11 +552,60 @@ async fn route(state: &State, q: &Question, row: &mut Value) -> Api<Value> {
             }
             let call_id = text(&call["call_id"])?;
             // Keep this routing choice local. The search receives only the public query.
+            // Older desktop clients used a single query argument for a direct search.
+            let query_only = name == "web_search"
+                && args.as_object().is_some_and(|a| a.len() == 1)
+                && args["query"].is_string();
             let direct_answer = name == "web_search"
-                && args.as_object_mut().and_then(|a| a.remove("direct_answer"))
-                    == Some(Value::Bool(true));
+                && (query_only
+                    || args.as_object_mut().and_then(|a| a.remove("direct_answer"))
+                        == Some(Value::Bool(true)))
+                && previous == 0
+                && !personalized
+                && settings.desktop == GUIDE
+                && q.skill.is_none()
+                && calls.len() == 1
+                && state.model.protocol != provider::Protocol::Chat;
             let started = Instant::now();
-            let result = if name == "use_skill" {
+            let result = if direct_answer && query_only {
+                lookup::search(
+                    &state.model,
+                    text(&args["query"])?,
+                    q.locale.as_deref(),
+                    true,
+                )
+                .await
+                .map_err(|e| e.1)
+            } else if multidrive::is_tool(name) {
+                let revision = browse_revision.as_ref().ok_or_else(bad_reply)?;
+                // Guard the final commit as well, including time spent on synthesis.
+                let key = multidrive::key();
+                let expected = state
+                    .store
+                    .snapshot()
+                    .get(Table::Preferences, &key)
+                    .cloned();
+                *browse_guard = Some(Guard::Expected(Table::Preferences, key, expected));
+                if !multidrive::unchanged(state, revision) {
+                    return Err(Error::Conflict.into());
+                }
+                if name == "multidrive_apps" {
+                    let outcome = multidrive::list_apps(state, &args).await;
+                    if !multidrive::unchanged(state, revision) {
+                        return Err(Error::Conflict.into());
+                    }
+                    outcome
+                } else {
+                    let outcome = multidrive::browse(state, &q.request_id, &args).await;
+                    if !multidrive::unchanged(state, revision) {
+                        return Err(Error::Conflict.into());
+                    }
+                    outcome.map(|(output, feed)| {
+                        digest = Some(feed);
+                        output
+                    })
+                }
+            } else if name == "use_skill" {
                 args["id"]
                     .as_str()
                     .and_then(|id| settings.skill(id))
@@ -577,14 +648,7 @@ async fn route(state: &State, q: &Question, row: &mut Value) -> Api<Value> {
             }
             // Assess evidence in the original conversation whenever a decision
             // or workspace guidance could change the answer.
-            if direct_answer
-                && previous == 0
-                && !personalized
-                && settings.desktop == GUIDE
-                && q.skill.is_none()
-                && calls.len() == 1
-                && state.model.protocol != provider::Protocol::Chat
-            {
+            if direct_answer {
                 let data = result.map_err(|error| Fault(StatusCode::BAD_GATEWAY, error))?;
                 return Ok(json!({"intent":"answered","web":true,"answer":data["answer"]}));
             }
@@ -762,14 +826,37 @@ pub(super) async fn history(Extract(state): Extract<State>) -> Json<Value> {
     Json(json!(rows))
 }
 
-async fn finish(store: &Store, id: &str, mut row: Value, result: Api<Value>) -> Result<(), Error> {
+async fn finish(
+    store: &Store,
+    id: &str,
+    mut row: Value,
+    mut result: Api<Value>,
+    guard: Option<Guard>,
+) -> Result<(), Error> {
+    if let Some(guard) = guard {
+        if result.is_ok() {
+            let mut mutation = completion(id, row.clone(), result);
+            mutation.guards.push(guard);
+            match persist_job(store, mutation).await {
+                Err(Error::Conflict) => result = Err(Error::Conflict.into()),
+                other => return other,
+            }
+        }
+        if let Err(e) = &result {
+            row["error_status"] = json!(e.0.as_u16());
+        }
+    }
+    persist_job(store, completion(id, row, result)).await
+}
+
+fn completion(id: &str, mut row: Value, result: Api<Value>) -> Mutation {
     let mut changes = Vec::new();
     row["total_ms"] = json!(now().saturating_sub(row["at"].as_u64().unwrap_or_default() as u128));
     match result {
-        Ok(v) => {
-            for (k, value) in v.as_object().unwrap() {
+        Ok(mut v) => {
+            for (k, value) in v.as_object_mut().unwrap() {
                 if k != "prompt" {
-                    row[k] = value.clone();
+                    row[k] = value.take();
                 }
             }
             row["status"] = json!("done");
@@ -807,14 +894,10 @@ async fn finish(store: &Store, id: &str, mut row: Value, result: Api<Value>) -> 
         }
     }
     changes.push(Change(Table::Jobs, key(id), Some(row)));
-    persist_job(
-        store,
-        Mutation {
-            changes,
-            ..Mutation::default()
-        },
-    )
-    .await
+    Mutation {
+        changes,
+        ..Mutation::default()
+    }
 }
 
 pub(super) async fn recover(state: &State) -> Result<(), Error> {
@@ -837,6 +920,7 @@ pub(super) async fn recover(state: &State) -> Result<(), Error> {
             } else {
                 "Interrupted by server restart"
             })),
+            None,
         )
         .await?;
     }
@@ -909,8 +993,12 @@ pub(super) async fn submit(
         tokio::spawn(async move {
             let reserved = row.clone();
             let mut row = row;
-            let result =
-                tokio::time::timeout(Duration::from_secs(175), route(&state, &q, &mut row)).await;
+            let mut browse_guard = None;
+            let result = tokio::time::timeout(
+                Duration::from_secs(175),
+                route(&state, &q, &mut row, &mut browse_guard),
+            )
+            .await;
             let result = match result {
                 Ok(Ok(_)) if !desk_tools::current_focus(&state.store.snapshot(), &row) => {
                     Err(Error::Conflict.into())
@@ -955,7 +1043,7 @@ pub(super) async fn submit(
                 )),
             };
             drop(permit);
-            if let Err(e) = finish(&state.store, &q.request_id, row, result).await {
+            if let Err(e) = finish(&state.store, &q.request_id, row, result, browse_guard).await {
                 eprintln!("Could not persist desktop reply: {e}");
             }
         });
@@ -1032,7 +1120,7 @@ pub(super) async fn confirm(
         drop(permit);
         row.as_object_mut().unwrap().remove("args");
         row.as_object_mut().unwrap().remove("grant");
-        finish(&state.store, &id, row, result).await?;
+        finish(&state.store, &id, row, result, None).await?;
         saved(&state, &id)
     });
     Ok(Json(task.await.map_err(|_| Error::Storage)??))
@@ -1122,6 +1210,53 @@ mod tests {
     use super::*;
 
     #[test]
+    fn virtual_screen_reads_are_an_independent_source() {
+        let source = read_source("multidrive_browse");
+        assert_eq!(source, Some("multidrive"));
+        for other in [
+            "read_app",
+            "search_records",
+            "web_search",
+            "gmail_search",
+            "analyze_table",
+        ] {
+            assert_ne!(source, read_source(other));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_disconnect_racing_the_final_commit_discards_the_answer_and_digest() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("desk.redb"), 16).unwrap();
+        let preference = multidrive::key();
+        let guard = Guard::Expected(Table::Preferences, preference.clone(), None);
+        store
+            .write(Mutation {
+                changes: vec![Change(
+                    Table::Preferences,
+                    preference,
+                    Some(json!({"enabled":false,"revision":"paused"})),
+                )],
+                ..Mutation::default()
+            })
+            .await
+            .unwrap();
+        let row = json!({"id":"race","at":now()});
+        let result =
+            Ok(json!({"intent":"answered","answer":"private","multidrive":{"topic":"private"}}));
+        finish(&store, "race", row, result, Some(guard))
+            .await
+            .unwrap();
+        let db = store.snapshot();
+        let stored = db.get(Table::Jobs, &key("race")).unwrap();
+        assert_eq!(stored["status"], "failed");
+        assert_eq!(stored["error_status"], 409);
+        assert!(stored.get("answer").is_none());
+        assert!(stored.get("multidrive").is_none());
+        assert!(db.prefix(Table::Activity, &key("")).next().is_none());
+    }
+
+    #[test]
     fn proposals_and_interrupted_actions_are_not_successes() {
         let mut row = json!({"intent":"confirm_tool","status":"done","expires_at":now()+60_000,
             "account":"private","args":{"title":"private"},"answer":"Completed"});
@@ -1187,7 +1322,7 @@ mod tests {
             }
             let q: Question =
                 serde_json::from_value(json!({"request_id":"one","prompt":question})).unwrap();
-            let result = route(&state, &q, &mut json!({})).await.unwrap();
+            let result = route(&state, &q, &mut json!({}), &mut None).await.unwrap();
             let first = requests.try_recv().unwrap();
             let search = requests.try_recv().unwrap();
             for body in [&first, &search] {

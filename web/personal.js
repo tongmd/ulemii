@@ -718,9 +718,9 @@ function signInDevice(title){
 async function connectionsDrawer(){
   const body=titled('connections');
   const loading=element('p','',t('working'));body.append(loading);
-  const [services,servers,status,info,methods,provider]=await Promise.all([
+  const [services,servers,status,info,methods,provider,multidrive]=await Promise.all([
     api('/api/connections'),api('/api/mcp'),readDeviceStatus(2500),api('/api/phone'),
-    api(methodsURL).catch(()=>null),api('/api/provider').catch(()=>null)
+    api(methodsURL).catch(()=>null),api('/api/provider').catch(()=>null),api('/api/multidrive').catch(()=>null)
   ]).catch(e=>{loading.textContent=e.message;return [];});
   if(!info||!loading.isConnected)return;
   loading.remove();loadDevice(info);
@@ -775,6 +775,16 @@ async function connectionsDrawer(){
     if(r.id==='github')r.label=tr('GitHub 只读','GitHub read only');
     if(r.id==='feishu')r.label=tr('飞书','Feishu');
     (r.enabled?on:off).append(rowItem(r.label, r.permissions?.length?t('always'):'',()=>serviceDetail(r,true)));
+  }
+  if(multidrive?.configured){
+    const mdTitle=tr('手机多虚拟屏应用','Phone virtual-screen apps');
+    const mdDetail=multidrive.enabled
+      ? (multidrive.healthy
+        ? tr(`已连接 ${multidrive.devices||0} 台手机${multidrive.apps_count?`  已发现 ${multidrive.apps_count} 个已登录应用`:''}`,
+            `${multidrive.devices||0} phone(s) ready${multidrive.apps_count?`  ${multidrive.apps_count} signed-in apps`:''}`)
+        : tr('已开启  等待手机连接','Enabled  Waiting for phone'))
+      : tr('已暂停','Paused');
+    (multidrive.enabled?on:off).append(rowItem(mdTitle,mdDetail,()=>multidriveDetail(multidrive)));
   }
   if(on.childElementCount)body.append(element('h3','',tr('已连接','Connected')),on);
   if(off.childElementCount)body.append(element('h3','',tr('可用','Available')),off);
@@ -1533,14 +1543,16 @@ function refreshConnectionCards(){
     if(!cards.length)return;
     const ids=cards.map(c=>c.dataset.target);
     const all=ids.includes('all');
-    const services=all||ids.some(id=>!id.startsWith('phone.')&&!id.startsWith('mcp:'));
-    const servers=all||ids.some(id=>!id.startsWith('phone.')&&!['drive','calendar','tasks','gmail','contacts','chat'].includes(id));
+    const services=all||ids.some(id=>!id.startsWith('phone.')&&!id.startsWith('mcp:')&&id!=='multidrive');
+    const servers=all||ids.some(id=>!id.startsWith('phone.')&&!['drive','calendar','tasks','gmail','contacts','chat','multidrive'].includes(id));
+    const multidriveNeeded=all||ids.includes('multidrive');
     const phone=nativePhone&&(all||ids.some(id=>id.startsWith('phone.')));
-    const [accounts,extensions,status,info]=await Promise.all([
+    const [accounts,extensions,status,info,multidrive]=await Promise.all([
       services?api('/api/connections').catch(()=>null):[],
       servers?api('/api/mcp').catch(()=>null):[],
       nativePhone&&(phone||services&&(!iosPhone||ids.some(id=>id!=='drive')))?readDeviceStatus(2500):null,
-      phone?api('/api/phone').catch(()=>null):null
+      phone?api('/api/phone').catch(()=>null):null,
+      multidriveNeeded?api('/api/multidrive').catch(()=>null):null
     ]);
     if(revision!==connectionRevision||document.hidden)return;
     if(info&&!loadDevice(info))return;
@@ -1548,7 +1560,7 @@ function refreshConnectionCards(){
     const last=cards.at(-1),thread=last.closest('#desk-turns');
     const follow=thread && last.parentElement===thread.lastElementChild && last.querySelector('.link-hint') &&
       thread.scrollHeight-thread.scrollTop-thread.clientHeight<36;
-    for(const card of cards)if(card.isConnected)paintConnection(card,accounts,extensions,status,info);
+    for(const card of cards)if(card.isConnected)paintConnection(card,accounts,extensions,status,info,multidrive);
     if(follow){
       const frame=thread.getBoundingClientRect(),box=last.getBoundingClientRect();
       const turnStart=last.parentElement.getBoundingClientRect().top-frame.top-14;
@@ -1561,7 +1573,7 @@ window.addEventListener('pageshow',refreshConnectionCards);
 window.addEventListener('focus',refreshConnectionCards);
 document.addEventListener('visibilitychange',refreshConnectionCards);
 
-function paintConnection(card,accounts,servers,status,info){
+function paintConnection(card,accounts,servers,status,info,multidrive){
   const target=card.dataset.target, all=target==='all';
   const open=new Set([...card.querySelectorAll('details[open]')].map(d=>d.dataset.group));
   const first=!card.querySelector('details');
@@ -1647,7 +1659,22 @@ function paintConnection(card,accounts,servers,status,info){
   if(nativePhone||!all)groupRows('phone',tr('这台手机','This phone'),Object.entries(phoneLabels)
     .filter(([kind])=>all||target==='phone.'+kind).map(([kind,title])=>phoneLine(kind,title)));
   const extensions=tr('扩展','Extensions');
-  if(all||!groups.length&&!target.startsWith('phone.')){
+  if(target==='multidrive'||(all&&multidrive?.configured)){
+    const mdTitle=tr('手机多虚拟屏应用','Phone virtual-screen apps');
+    const row=!multidrive ? line(mdTitle,'failed') : !multidrive.configured ? line(mdTitle,'unsupported') :
+      multidrive.enabled
+        ? line(mdTitle,'connected',manage,()=>multidriveDetail(multidrive),
+            multidrive.healthy
+              ? tr(`已连接 ${multidrive.devices||0} 台手机${multidrive.apps_count?`  ${multidrive.apps_count} 个已登录应用`:''}`,
+                  `${multidrive.devices||0} phone(s)${multidrive.apps_count?`  ${multidrive.apps_count} signed-in apps`:''}`)
+              : tr('已开启','Enabled'))
+        : line(mdTitle,'off',connect,async()=>{
+            await api('/api/multidrive','PUT',{enabled:true,expected:multidrive.revision||''});
+          });
+    if(target==='multidrive')groups.push(row);
+    else groupRows('multidrive',mdTitle,[row]);
+  }
+  if(all||!groups.length&&!target.startsWith('phone.')&&target!=='multidrive'){
     const rows=servers?.filter(r=>!r.local&&(all||target==='mcp:'+r.id||target===r.id)).map(r=>{
       const label=r.id==='github'?tr('GitHub 只读','GitHub read only'):r.id==='feishu'?tr('飞书','Feishu'):r.label;
       return line(label,r.enabled?'connected':'off',r.enabled?manage:connect,()=>serviceDetail({...r,label},true));
@@ -1682,4 +1709,271 @@ async function deskDeviceStatus(){
     'phone.sms':available(status.sms),'phone.maps':available(status.maps),
     'phone.devices':iosPhone?'unknown':'unavailable'
   };
+}
+
+async function multidriveDetail(initial){
+  const mdTitle=tr('手机多虚拟屏应用','Phone virtual-screen apps');
+  const body=titled(mdTitle);
+  body.append(goConnections());
+  const md=await api('/api/multidrive').catch(()=>initial);
+  if(!body.isConnected||!$('#drawer').open||!md)return;
+  const summary=md.enabled
+    ? (md.healthy
+      ? tr(`已连接 ${md.devices||0} 台安卓手机，当前活跃虚拟屏 ${md.active_lanes||0} 个。手机上所有已登录应用均可在独立虚拟屏中并行读取，也可直接作为小应用的数据源。`,
+          `${md.devices||0} Android phone(s) connected with ${md.active_lanes||0} active virtual screen(s). Any signed-in phone app can be browsed in isolated virtual screens or power a mini app.`)
+      : tr('虚拟屏通道已开启，等待手机与 multiDrive 服务就绪。','Virtual screen channel is enabled and waiting for a connected phone.'))
+    : tr('已暂停访问手机虚拟屏。开启后可在对话和小应用中并行读取手机已登录应用。','Phone virtual screens are paused. Enable to use signed-in phone apps in chat and mini apps.');
+  body.append(element('p','',summary));
+  if(md.last_used)body.append(element('small','',lastUse(md.last_used)));
+  const controls=actionsLine(
+    actionButton(md.enabled?tr('暂停虚拟屏访问','Pause virtual screens'):tr('开启虚拟屏访问','Enable virtual screens'),async()=>{
+      await api('/api/multidrive','PUT',{enabled:!md.enabled,expected:md.revision||''});
+      await connectionsDrawer();
+    },md.enabled?'quiet':'primary')
+  );
+  if(md.enabled){
+    controls.append(actionButton(tr('用手机应用生成小应用','Build app from phone apps'),()=>{
+      const names=(md.apps||[]).slice(0,3).map(a=>locale==='en'?(a.label_en||a.label_zh):(a.label_zh||a.label_en)).filter(Boolean);
+      const sample=names.length?names.join('、'):tr('小红书、大众点评、闲鱼','Xiaohongshu, Dianping, Xianyu');
+      const prompt=tr(`做一个常驻小应用，背后接入我手机上已登录的 ${sample}，支持输入主题一键并行多虚拟屏刷新对比并保存最新结果`,
+        `Build a persistent mini app backed by my signed-in phone apps (${sample}) to refresh and compare parallel virtual-screen feeds on tap`);
+      $('#drawer').close();
+      receiveText(prompt);
+    },'primary'));
+  }
+  body.append(controls);
+  if(Array.isArray(md.apps)&&md.apps.length){
+    body.append(element('h3','',tr(`已发现的手机应用（${md.apps_count||md.apps.length}）`,`Discovered phone apps (${md.apps_count||md.apps.length})`)));
+    const chips=element('div','md-apps-list');
+    for(const item of md.apps){
+      const label=locale==='en'?(item.label_en||item.label_zh||item.package):(item.label_zh||item.label_en||item.package);
+      const chip=element('span','md-app-chip',label);
+      chip.title=item.package||'';
+      chips.append(chip);
+    }
+    body.append(chips);
+  }
+}
+
+function svgNode(tag,attrs={}){
+  const el=document.createElementNS('http://www.w3.org/2000/svg',tag);
+  for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));
+  return el;
+}
+
+function multidriveAppIcon(slug,label=''){
+  const key=String(slug||'').toLowerCase();
+  const wrap=element('div','md-icon');
+  const svg=svgNode('svg',{viewBox:'0 0 52 52',width:'52',height:'52','aria-hidden':'true'});
+  const presets={
+    xiaohongshu:{bg:'#FF2442',fg:'#FFFFFF',mark:'xhs'},
+    douyin:{bg:'#161823',fg:'#FFFFFF',mark:'douyin'},
+    bilibili:{bg:'#00AEEC',fg:'#FFFFFF',mark:'bili'},
+    dianping:{bg:'#FF6633',fg:'#FFFFFF',mark:'dp'},
+    xianyu:{bg:'#FFE60F',fg:'#1F241F',mark:'xy'},
+    meituan:{bg:'#FFD000',fg:'#1F241F',mark:'mt'},
+    wechat:{bg:'#07C160',fg:'#FFFFFF',mark:'wx'},
+    feishu:{bg:'#3370FF',fg:'#FFFFFF',mark:'fs'},
+    taobao:{bg:'#FF5500',fg:'#FFFFFF',mark:'tb'},
+    jd:{bg:'#E1251B',fg:'#FFFFFF',mark:'jd'},
+    amap:{bg:'#1977FF',fg:'#FFFFFF',mark:'amap'},
+    multi:{bg:'#2D5A43',fg:'#FFFFFF',mark:'multi'}
+  };
+  const theme=presets[key]||{bg:'#2D5A43',fg:'#FFFFFF',mark:'stack'};
+  svg.append(svgNode('rect',{x:0,y:0,width:52,height:52,rx:14,fill:theme.bg}));
+  if(theme.mark==='xhs'){
+    const text=svgNode('text',{x:26,y:31,'text-anchor':'middle',fill:'#FFFFFF','font-size':'15.5','font-weight':'800','font-family':'-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif','letter-spacing':'-0.5'});
+    text.textContent='小红书';
+    svg.append(text);
+  }else if(theme.mark==='bili'){
+    svg.append(
+      svgNode('path',{d:'M19 12.5 22.5 16M33 12.5 29.5 16',stroke:'#FFFFFF','stroke-width':'2.4','stroke-linecap':'round'}),
+      svgNode('rect',{x:12,y:16,width:28,height:22,rx:6,fill:'none',stroke:'#FFFFFF','stroke-width':'2.5'}),
+      svgNode('circle',{cx:20.5,cy:26.5,r:2.1,fill:'#FFFFFF'}),
+      svgNode('circle',{cx:31.5,cy:26.5,r:2.1,fill:'#FFFFFF'})
+    );
+  }else if(theme.mark==='douyin'){
+    svg.append(
+      svgNode('path',{d:'M29.5 14v16.2a5.8 5.8 0 1 1-4.6-5.7',fill:'none',stroke:'#25F4EE','stroke-width':'3.2','stroke-linecap':'round',transform:'translate(-1.2,-0.8)'}),
+      svgNode('path',{d:'M29.5 14v16.2a5.8 5.8 0 1 1-4.6-5.7',fill:'none',stroke:'#FE2C55','stroke-width':'3.2','stroke-linecap':'round',transform:'translate(1.2,0.8)'}),
+      svgNode('path',{d:'M29.5 14v16.2a5.8 5.8 0 1 1-4.6-5.7M29.5 14c1.2 3.8 4.2 6.1 7.8 6.5',fill:'none',stroke:'#FFFFFF','stroke-width':'2.8','stroke-linecap':'round'})
+    );
+  }else if(theme.mark==='wx'){
+    svg.append(
+      svgNode('ellipse',{cx:22.5,cy:23.5,rx:9.5,ry:8,fill:'#FFFFFF'}),
+      svgNode('ellipse',{cx:31,cy:29.5,rx:7.8,ry:6.5,fill:'#D9F7E6'}),
+      svgNode('circle',{cx:19.5,cy:22.5,r:1.2,fill:'#07C160'}),
+      svgNode('circle',{cx:25.5,cy:22.5,r:1.2,fill:'#07C160'})
+    );
+  }else if(theme.mark==='multi'||theme.mark==='stack'){
+    svg.append(
+      svgNode('rect',{x:18,y:11,width:20,height:26,rx:4.5,fill:'rgba(255,255,255,0.24)'}),
+      svgNode('rect',{x:14,y:15,width:20,height:26,rx:4.5,fill:'none',stroke:'#FFFFFF','stroke-width':'2.3'}),
+      svgNode('line',{x1:21,y1:37,x2:27,y2:37,stroke:'#FFFFFF','stroke-width':'2','stroke-linecap':'round'})
+    );
+    if(theme.mark==='stack'&&label){
+      const ch=[...String(label).trim()][0];
+      if(ch){
+        const glyph=svgNode('text',{x:24,y:31,'text-anchor':'middle',fill:'#FFFFFF','font-size':'12.5','font-weight':'700','font-family':'-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif'});
+        glyph.textContent=ch.toUpperCase();
+        svg.append(glyph);
+      }
+    }
+  }else{
+    const short=({dp:'点评',xy:'闲鱼',mt:'美团',fs:'飞书',tb:'淘宝',jd:'京东',amap:'高德'})[theme.mark]||[...String(label||'App')].slice(0,2).join('');
+    const text=svgNode('text',{x:26,y:31,'text-anchor':'middle',fill:theme.fg,'font-size':'15','font-weight':'800','font-family':'-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif'});
+    text.textContent=short;
+    svg.append(text);
+  }
+  wrap.append(svg);
+  return wrap;
+}
+
+function submitFollowupPrompt(promptText){
+  if(!promptText)return;
+  if(current){
+    showHome('chat');
+  }
+  goal.value=promptText;
+  goal.oninput();
+  if(!composerBusy())$('#composer').requestSubmit();
+  else goal.focus();
+}
+
+function renderMultidriveDigest(data){
+  const card=element('section','md-digest');
+  if(!data||typeof data!=='object')return card;
+  const lanes=Array.isArray(data.lanes)?data.lanes:[];
+  const appName=locale==='en'?(data.app_en||data.app_zh||data.app||'App'):(data.app_zh||data.app_en||data.app||'手机应用');
+  const screenCount=Number(data.virtual_screens)||lanes.length||1;
+  const multiApp=data.app==='multi'||(Array.isArray(data.apps)&&data.apps.length>1);
+
+  const head=element('header','md-head');
+  head.append(multidriveAppIcon(data.app,appName));
+  const titleWrap=element('div','md-head-text');
+  const doneCount=lanes.filter(l=>l.status==='succeeded').length;
+  const statusText=doneCount===lanes.length && lanes.length
+    ? tr(`${screenCount} 个虚拟屏并行已刷完`,`${screenCount} virtual screens completed`)
+    : lanes.some(l=>l.status==='running')
+      ? tr(`${screenCount} 个虚拟屏并行运行中`,`${screenCount} virtual screens running`)
+      : tr(`已完成 ${doneCount}/${screenCount} 个虚拟屏`,`${doneCount}/${screenCount} virtual screens completed`);
+  const eyebrow=element('div','md-eyebrow');
+  eyebrow.append(element('span','md-eyebrow-app',appName),element('span','md-eyebrow-status',statusText));
+  const heading=element('h3','md-title',data.topic||appName);
+  titleWrap.append(eyebrow,heading);
+  head.append(titleWrap);
+  card.append(head);
+
+  let selected=-1;
+  const pills=element('div','md-pills');
+  pills.setAttribute('role','tablist');
+  const body=element('div','md-body');
+
+  function laneLabel(lane,idx){
+    const lApp=locale==='en'?(lane.app_en||lane.app_zh):(lane.app_zh||lane.app_en);
+    const prefix=multiApp&&lApp?`${lApp} `:'';
+    const angle=lane.angle||tr(`虚拟屏 ${idx+1}`,`Screen ${idx+1}`);
+    return `${prefix}${angle}`;
+  }
+
+  function renderBody(){
+    for(const [i,btn] of [...pills.children].entries()){
+      const active=(i-1)===selected;
+      btn.setAttribute('aria-selected',String(active));
+      btn.setAttribute('aria-pressed',String(active));
+    }
+    body.replaceChildren();
+    const visible=selected<0?lanes:lanes.slice(selected,selected+1);
+    if(selected>=0&&visible[0]?.preview_png){
+      const fig=element('div','md-preview');
+      const img=element('img');
+      img.alt=laneLabel(visible[0],selected);
+      img.src='data:image/png;base64,'+visible[0].preview_png;
+      fig.append(img);
+      body.append(fig);
+    }
+    const list=element('div','md-list');
+    let count=0;
+    for(const [idx,lane] of lanes.entries()){
+      if(selected>=0&&idx!==selected)continue;
+      const items=Array.isArray(lane.items)?lane.items:[];
+      const tagText=laneLabel(lane,idx);
+      if(items.length){
+        for(const item of items){
+          if(!item.title&&!item.summary)continue;
+          count++;
+          const row=element('article','md-row');
+          const top=element('div','md-row-top');
+          top.append(element('strong','md-item-title',item.title||tagText));
+          const metaParts=[selected<0?tagText:'',item.author,item.metrics].filter(Boolean);
+          if(metaParts.length){
+            const meta=element('div','md-meta');
+            for(const part of metaParts)meta.append(element('span','',part));
+            top.append(meta);
+          }
+          row.append(top);
+          if(item.summary)row.append(element('p','md-summary',item.summary));
+          if(item.caution)row.append(element('p','md-caution',item.caution));
+          list.append(row);
+        }
+      }else if(lane.summary||lane.status){
+        count++;
+        const row=element('article','md-row');
+        const top=element('div','md-row-top');
+        top.append(element('strong','md-item-title',tagText));
+        const st=lane.status==='running'?tr('虚拟屏正在浏览','Browsing in virtual screen'):
+          lane.status==='timed_out'?tr('虚拟屏超时','Timed out'):
+          lane.status==='failed'?tr('未能读取该屏','Screen unavailable'):'';
+        if(st){
+          const meta=element('div','md-meta');
+          meta.append(element('span','',st));
+          top.append(meta);
+        }
+        row.append(top);
+        if(lane.summary)row.append(element('p','md-summary',lane.summary));
+        list.append(row);
+      }
+    }
+    if(!count){
+      list.append(element('p','md-empty',tr('虚拟屏尚未返回可展示的条目。','No curated items returned from virtual screens yet.')));
+    }
+    body.append(list);
+  }
+
+  if(lanes.length>1){
+    const allBtn=button(tr('全部虚拟屏','All screens'),'md-pill',()=>{selected=-1;renderBody();});
+    allBtn.setAttribute('role','tab');
+    pills.append(allBtn);
+    lanes.forEach((lane,idx)=>{
+      const pill=button(laneLabel(lane,idx),'md-pill',()=>{selected=idx;renderBody();});
+      pill.setAttribute('role','tab');
+      pills.append(pill);
+    });
+    card.append(pills);
+  }
+  renderBody();
+  card.append(body);
+
+  const appTargets=Array.isArray(data.apps)&&data.apps.length
+    ? data.apps.map(a=>locale==='en'?(a.label_en||a.package):(a.label_zh||a.package)).join('、')
+    : appName;
+  const angleList=lanes.map(l=>l.angle).filter(Boolean).slice(0,4).join('、');
+  const footer=element('footer','md-actions');
+  const makeAppBtn=button(tr('做成常驻小应用','Turn into mini app'),'md-btn-primary',()=>{
+    const p=tr(
+      `做一个常驻小应用，背后连接我手机上已登录的 ${appTargets}，围绕「${data.topic||appTargets}」按 ${angleList||'多个角度'} 一键并行多虚拟屏刷新、筛选和保存最新结果`,
+      `Build a persistent mini app backed by my signed-in phone apps (${appTargets}) for "${data.topic||appTargets}" that refreshes parallel virtual screens across ${angleList||'multiple angles'} on tap`
+    );
+    submitFollowupPrompt(p);
+  });
+  const deeperBtn=button(tr('继续深刷避坑','Browse deeper'),'md-btn-quiet',()=>{
+    const p=tr(
+      `继续在 ${appTargets} 开虚拟屏深刷「${data.topic||appTargets}」的最新真实差评、价格对比和隐藏避坑点`,
+      `Open virtual screens in ${appTargets} to dig deeper into recent critical reviews, price comparisons, and hidden pitfalls for "${data.topic||appTargets}"`
+    );
+    submitFollowupPrompt(p);
+  });
+  footer.append(makeAppBtn,deeperBtn);
+  card.append(footer);
+  return card;
 }

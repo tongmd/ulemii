@@ -492,12 +492,18 @@ async function validate() {
                     // Keep the offline check bounded. Rust validates the same call
                     // shape as production, then discards all argument values.
                     if (reads.length>=16) throw Error('Too many tool calls');
+                    const isMultidrive = name==='multidrive_apps' || name==='multidrive_browse';
+                    const validArg = v => typeof v==='string' || (isMultidrive && Array.isArray(v) &&
+                      v.every(item => typeof item==='string' || (item && typeof item==='object' && !Array.isArray(item) &&
+                        typeof item.app==='string' && typeof item.angle==='string')));
                     if (typeof name!=='string' || name.length>80 || !args || typeof args!=='object' ||
-                        Array.isArray(args) || Object.values(args).some(v=>typeof v!=='string') ||
+                        Array.isArray(args) || Object.values(args).some(v=>!validArg(v)) ||
                         JSON.stringify(args).length>18000) throw Error('Invalid tool arguments');
                     reads.push([name,args]);
                   }
-                  const result=['drive_presentations','drive_pdfs'].includes(name)?{files:[]}:{items:[],values:[],text:'',messages:[],threads:[],contacts:[],spaces:[],slides:[],textElements:[]};
+                  const result=['drive_presentations','drive_pdfs'].includes(name)?{files:[]}:
+                    ['multidrive_apps','multidrive_browse'].includes(name)?{devices:0,apps:[],lanes:[],items:[],virtual_screens:0,elapsed_ms:0}:
+                    {items:[],values:[],text:'',messages:[],threads:[],contacts:[],spaces:[],slides:[],textElements:[]};
                   port.postMessage({id,result:action==='tool'?result:true});
                 };
                 return;

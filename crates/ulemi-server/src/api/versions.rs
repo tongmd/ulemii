@@ -424,8 +424,13 @@ async fn run_browser(
             if !ulemi_core::ACCOUNT_READS.contains(&name) || connections::write(name) {
                 return Err(Fault::bad(format!("Unsupported workspace read {name}")));
             }
-            connections::plan(name, &call[1])
-                .map_err(|err| Fault::bad(format!("Invalid {name} call: {err}")))?;
+            if multidrive::is_tool(name) {
+                multidrive::plan(name, &call[1])
+                    .map_err(|err| Fault::bad(format!("Invalid {name} call: {err}")))?;
+            } else {
+                connections::plan(name, &call[1])
+                    .map_err(|err| Fault::bad(format!("Invalid {name} call: {err}")))?;
+            }
             if !tools.contains(&name) {
                 tools.push(name);
             }

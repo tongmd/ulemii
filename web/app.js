@@ -32,7 +32,7 @@ Object.assign(strings.zh,{
   copy:'复制',copied:'已复制',copyFailed:'复制失败',
   read_app:'读取应用',search_records:'搜索记录',list_schedules:'查看定时任务',list_versions:'查看版本历史',
   create_app:'创建应用',open_app:'打开应用',modify_app:'修改应用',operate_app:'操作应用',remove_app:'删除应用',
-  inputs:'读取表单',search_sources:'检索来源',read_article:'读取正文',web_search:'搜索网页',get_weather:'查询天气',github_repo:'查询 GitHub 仓库',exchange_rate:'查询汇率',search_papers:'检索论文',
+  inputs:'读取表单',search_sources:'检索来源',read_article:'读取正文',web_search:'搜索网页',multidrive_apps:'发现手机应用',multidrive_browse:'多屏代刷',get_weather:'查询天气',github_repo:'查询 GitHub 仓库',exchange_rate:'查询汇率',search_papers:'检索论文',
   calculate:'计算',statistics:'统计分析',convert_units:'单位换算',format_json:'格式化 JSON',encode_text:'文本编解码',
   open:'已打开',minimize:'最小化',stop:'停止',running:'正在执行',thinking:'思考中',queued:'等待中',commit:'正在保存',run_action:'执行动作',
   conflicts:'解决编辑冲突',compare:'本地修改已保留。选择要使用的内容。',localValue:'本地',serverValue:'服务端',mine:'保留我的',remote:'使用服务端',changed:'应用版本已变更，请重新确认。',
@@ -44,7 +44,7 @@ Object.assign(strings.en,{
   copy:'Copy',copied:'Copied',copyFailed:'Copy failed',
   read_app:'Read app',search_records:'Search records',list_schedules:'List schedules',list_versions:'List versions',
   create_app:'Create app',open_app:'Open app',modify_app:'Edit app',operate_app:'Operate app',remove_app:'Delete app',
-  inputs:'Read fields',search_sources:'Find sources',read_article:'Read article',web_search:'Search the web',get_weather:'Check weather',github_repo:'Look up GitHub repository',exchange_rate:'Check exchange rate',search_papers:'Search papers',
+  inputs:'Read fields',search_sources:'Find sources',read_article:'Read article',web_search:'Search the web',multidrive_apps:'Discover phone apps',multidrive_browse:'Browse virtual screens',get_weather:'Check weather',github_repo:'Look up GitHub repository',exchange_rate:'Check exchange rate',search_papers:'Search papers',
   calculate:'Calculate',statistics:'Statistics',convert_units:'Convert units',format_json:'Format JSON',encode_text:'Encode or decode text',
   open:'Open',minimize:'Minimize',stop:'Stop',running:'Running',thinking:'Thinking',queued:'Queued',commit:'Saving',run_action:'Run action',
   conflicts:'Review edits',compare:'Your draft is safe. Choose which value to keep.',localValue:'Local',serverValue:'Server',mine:'Keep mine',remote:'Use server value',changed:'The app has changed. Confirm the new version first.',
@@ -1094,6 +1094,7 @@ async function copyAnswer(text) {
 function showAnswer(turn,row) {
   renderAnswer(turn,row,true);
   if (row.widget) turn.append(inlineResult(row.widget));
+  if (row.multidrive && typeof renderMultidriveDigest === 'function') turn.append(renderMultidriveDigest(row.multidrive));
   if (row.connection) renderConnectionCard(turn,row);
   else if (!row.memory_action && (row.tools?.length || row.trace_id)) showResult(turn,row,true);
 }

@@ -31,6 +31,7 @@ mod lookup;
 mod mail;
 mod mcp;
 mod memory;
+mod multidrive;
 mod oauth;
 mod overview;
 mod phone;
@@ -78,6 +79,7 @@ pub struct State {
     pub(super) guest: bool,
     previews: preview::Previews,
     memory_writer: Arc<Mutex<()>>,
+    multidrive_changes: tokio::sync::watch::Sender<()>,
     memory_file: Option<Arc<memory::MemoryFile>>,
     streams: Arc<Mutex<HashMap<String, broadcast::Sender<Value>>>>,
     interactions: Arc<Mutex<HashMap<String, std::sync::Weak<InteractionSlot>>>>,
@@ -108,6 +110,7 @@ impl State {
             guest,
             previews: Arc::default(),
             memory_writer: Arc::default(),
+            multidrive_changes: tokio::sync::watch::channel(()).0,
             memory_file: None,
             streams: Arc::default(),
             interactions: Arc::default(),
@@ -310,6 +313,10 @@ pub fn router(state: State) -> Router {
             }),
         )
         .route("/api/mcp", get(mcp::list))
+        .route(
+            "/api/multidrive",
+            get(multidrive::status).put(multidrive::select),
+        )
         .route("/api/mcp/{id}", axum::routing::put(mcp::select))
         .route("/api/traces/{id}", get(trace::read))
         .route("/api/desk", get(desk::history).post(desk::submit))
@@ -853,6 +860,9 @@ async fn generate(
         connections::read_reference(),
         task.input.prompt
     );
+    if multidrive::configured().is_some() {
+        prompt.push_str(multidrive::GENERATOR_REFERENCE);
+    }
     if let Some(site) = &state.publisher {
         prompt.push_str(&format!(r#"
 For this connected public journal only ({}), if the user requests a diary app, build an HTML app. The host provides an additional single-step action. Declare it with your own id and label, steps [{{"op":"daily_post","at":"HH:MM"}}] using the requested 24-hour local time. No agent.tools permission is needed. This action writes an original public-safe diary based only on daily activity types, no chat contents. A preview button must call await window.ulemi.run(actionId) on tap. Render the entire returned string as readable, scrollable, pre-wrapped plain text inside the app. It is the day's stable draft, never uploaded by preview. On load use await window.ulemi.scheduleStatus(actionId) to read the live status without side effects. It returns a display string for an active or paused schedule, or null if there is none. Never persist a status. Show the returned status and a refresh option. Only when null, show a separate enable button. That button must directly call await window.ulemi.schedule(actionId) on tap to offer native approval for publishing this exact draft now and daily after that. Show the returned status string verbatim, hide the enable button and leave the preview visible. Handle cancellation and retry. Do not collect credentials, invent entries, use browser timers or simulate success. In browser validation a run returns the literal string Preview. Test the preview button and its visible text."#,site.view()));

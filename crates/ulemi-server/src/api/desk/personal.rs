@@ -494,6 +494,14 @@ type Status = BTreeMap<String, &'static str>;
 pub(super) fn statuses(state: &State, q: &Question) -> Status {
     let mut all = connections::statuses(state);
     all.extend(mcp::statuses(state));
+    if !state.guest && multidrive::configured().is_some() {
+        let status = if multidrive::active(state) {
+            "connected"
+        } else {
+            "disconnected"
+        };
+        all.insert("multidrive".into(), status);
+    }
     if let Some(device) = &q.device_status {
         for id in [
             "phone.calendar",
@@ -546,6 +554,15 @@ pub(super) fn connection_request(q: &Question, status: &Status) -> Option<Value>
             ),
         );
     let mut ids = Vec::new();
+    // Exclude the service name itself when looking for a Google Drive request.
+    let rest;
+    let s = if status.contains_key("multidrive") && any(s, "multidrive|多屏代刷") {
+        ids.push("multidrive");
+        rest = s.replace("multidrive", "");
+        rest.as_str()
+    } else {
+        s
+    };
     let phone = any(s, "手机|本机|iphone|phone ")
         || (status.contains_key("phone.calendar") && !any(s, "google|谷歌"));
     for (key, words) in [
@@ -668,6 +685,24 @@ pub(super) async fn dispatch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multidrive_and_google_drive_have_separate_connection_targets() {
+        let status = Status::from([
+            ("multidrive".into(), "connected"),
+            ("drive".into(), "disconnected"),
+        ]);
+        for (prompt, id) in [
+            ("Is multiDrive connected?", "multidrive"),
+            ("多屏代刷连接了吗？", "multidrive"),
+            ("Is Google Drive connected?", "drive"),
+            ("Are multiDrive and Google Drive connected?", "all"),
+        ] {
+            let q: Question =
+                serde_json::from_value(json!({"request_id":"ask","prompt":prompt})).unwrap();
+            assert_eq!(connection_request(&q, &status).unwrap()["connection"], id);
+        }
+    }
 
     #[tokio::test]
     async fn chat_updates_standing_preferences_without_consuming_the_next_task() {

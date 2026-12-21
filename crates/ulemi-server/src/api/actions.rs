@@ -40,7 +40,6 @@ pub(super) async fn account_tool(
     if !ulemi_core::ACCOUNT_READS.contains(&name.as_str()) || connections::write(name) {
         return Err(Fault(StatusCode::FORBIDDEN, "Unavailable read".into()));
     }
-    let service = connections::service(name).ok_or_else(Fault::missing)?;
     let validate = || -> Api<()> {
         let db = state.store.snapshot();
         let app = desk_tools::active_version(&db, &id, req.version)?;
@@ -53,6 +52,27 @@ pub(super) async fn account_tool(
     if !req.args.is_object() || req.args.to_string().len() > 18000 {
         return Err(Fault::bad("Invalid tool input"));
     }
+    if multidrive::is_tool(name) {
+        multidrive::plan(name, &req.args).map_err(Fault::bad)?;
+        if !multidrive::active(&state) {
+            return Ok(Json(json!({"connection":"multidrive"})));
+        }
+        let expected = multidrive::revision(&state);
+        let _permit = state
+            .workers
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Error::Overloaded)?;
+        let request_id = format!("app-{id}-{}", new_id());
+        let result = multidrive::app_tool(&state, &request_id, name, &req.args).await;
+        validate()?;
+        if !multidrive::unchanged(&state, &expected) {
+            return Err(Error::Conflict.into());
+        }
+        let result = result.map_err(|err| Fault(StatusCode::BAD_GATEWAY, err))?;
+        return Ok(Json(json!({"result":result})));
+    }
+    let service = connections::service(name).ok_or_else(Fault::missing)?;
     let revisions = connections::revisions(&state, &state.store.snapshot());
     let Some(expected) = revisions.get(service) else {
         return Ok(Json(json!({"connection":service})));

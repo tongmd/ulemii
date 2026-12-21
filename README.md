@@ -55,7 +55,7 @@ The [system prompt](crates/ulemi-server/src/api/prompts.rs) puts your interests 
 | [Memory](crates/ulemi-server/src/api/memory.rs) | Give your agent a name. Review a preference, correct it, forget it or pause learning. |
 | [Mini apps](web/library/) | Open a packing list, plan a trip or track new papers. Pin a favorite to your home screen. |
 | [Custom apps](crates/ulemi-server/src/api/versions.rs) | Describe a tool, try it and ask for changes. Restore an earlier version while keeping your records. |
-| [Connections](crates/ulemi-server/src/api/connections.rs) | Connect Drive, Calendar or GitHub. Chat and apps share the connections you authorize. |
+| [Connections](crates/ulemi-server/src/api/connections.rs) | Connect Drive, Calendar, GitHub or signed-in phone apps via [multiDrive](crates/ulemi-server/src/api/multidrive.rs). Chat and apps share the connections you authorize. |
 | [Permissions](crates/ulemi-server/src/api/grants.rs) | Review proposed changes, remember a permission within its scope and revoke it later. |
 | [Tasks](crates/ulemi-server/src/api/schedules.rs) | Set a schedule for Paper watch. It sends your keywords to Crossref and tracks results it has seen. |
 | [Mobile](apps/mobile/) | Dictate a request, unlock a saved session with biometrics or review a message draft on your phone. |

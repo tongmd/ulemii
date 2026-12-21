@@ -32,6 +32,8 @@ pub const ACCOUNT_READS: &[&str] = &[
     "chat_messages",
     "slides_list",
     "slides_read",
+    "multidrive_apps",
+    "multidrive_browse",
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
