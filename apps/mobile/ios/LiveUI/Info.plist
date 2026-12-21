@@ -7,7 +7,7 @@
 <key>CFBundleURLName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 <key>CFBundleURLSchemes</key><array><string>ulemi</string></array>
 </dict></array>
-<key>CFBundleDisplayName</key><string>Ulemi</string>
+<key>CFBundleDisplayName</key><string>Ulemii</string>
 <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
 <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
@@ -25,10 +25,10 @@
 <key>NSRemindersUsageDescription</key><string>Create alerts you request in the Reminders app.</string>
 <key>NSRemindersFullAccessUsageDescription</key><string>Create alerts you request in the Reminders app.</string>
 <key>NSContactsUsageDescription</key><string>Find a contact by name to prepare a message. You choose when to send it.</string>
-<key>NSFaceIDUsageDescription</key><string>Use Face ID to unlock Ulemi when you open the app or return to it.</string>
-<key>NSCameraUsageDescription</key><string>Use the camera when you take a photo or start camera capture in an Ulemi app.</string>
-<key>NSPhotoLibraryUsageDescription</key><string>Choose photos or videos when you attach them to an Ulemi app.</string>
-<key>NSMicrophoneUsageDescription</key><string>Use the microphone when you start dictation or record audio or video in Ulemi.</string>
+<key>NSFaceIDUsageDescription</key><string>Use Face ID to unlock Ulemii when you open the app or return to it.</string>
+<key>NSCameraUsageDescription</key><string>Use the camera when you take a photo or start camera capture in an Ulemii app.</string>
+<key>NSPhotoLibraryUsageDescription</key><string>Choose photos or videos when you attach them to an Ulemii app.</string>
+<key>NSMicrophoneUsageDescription</key><string>Use the microphone when you start dictation or record audio or video in Ulemii.</string>
 <key>NSSpeechRecognitionUsageDescription</key><string>Turn your speech into editable text. If on-device recognition is unavailable, audio may be sent to Apple.</string>
 <key>NSBluetoothAlwaysUsageDescription</key><string>Find nearby Bluetooth LE devices when you start a scan in Devices &amp; sensors.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Find devices advertising HTTP or MQTT services on your local network when you choose Find devices.</string>

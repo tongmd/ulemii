@@ -27,7 +27,7 @@ final class NativeAuth {
     private final SharedPreferences pending;
 
     NativeAuth(Context context) {
-        pending = context.getSharedPreferences("native-login", Context.MODE_PRIVATE);
+        pending = context.getSharedPreferences("native-login." + Transport.HOST, Context.MODE_PRIVATE);
     }
 
     static String returned(Uri uri, String purpose) {

@@ -33,17 +33,27 @@ test('verified password setup, mobile sessions, concurrent reset and revocation'
     await stop();
     await rm(dir,{recursive:true,force:true});
   });
-  async function start(allowed = email) {
+  async function start(allowed = email, registration, invalid = false) {
     await stop();
     server = spawn(bin, ['serve','--host','127.0.0.1','--port',String(port),'--db',db], {
       stdio:['ignore','ignore','pipe'],
       env:{HOME:dir,PATH:dir,ULEMI_TOKEN:ownerPassword,ULEMI_MAILER:mailer,ULEMI_PUBLIC_ORIGIN:origin,
-        ULEMI_SIGNIN_EMAILS:allowed,OPENAI_BASE_URL:origin+'/unused',OPENAI_API_KEY:'fixture'},
+        ULEMI_SIGNIN_EMAILS:allowed ?? undefined,ULEMI_REGISTRATION_EMAIL:registration,
+        OPENAI_BASE_URL:origin+'/unused',OPENAI_API_KEY:'fixture'},
     });
+    // The server announces its bound port before parsing account settings.
+    if (invalid) {
+      let errors = '';
+      server.stderr.on('data',s => { errors += s; });
+      const [code] = await once(server,'close',{signal:AbortSignal.timeout(6000)});
+      assert.notEqual(code,0);
+      assert.match(errors,/ULEMI_REGISTRATION_EMAIL must be one email address/);
+      return;
+    }
     await new Promise((accept,reject) => {
       server.once('error',reject);
       server.once('exit',() => reject(Error('Fixture exited before startup')));
-      server.stderr.on('data',s => { if(s.includes('Ulemi listening on'))accept(); });
+      server.stderr.on('data',s => { if(s.includes('Ulemii listening on'))accept(); });
     });
   }
   const post = (path,body,headers={}) => fetch(origin+'/auth/'+path,{
@@ -77,7 +87,22 @@ test('verified password setup, mobile sessions, concurrent reset and revocation'
     return (body={},extra={})=>post('email/verify',{code:mail.code,...body},{...headers,...extra});
   }
 
-  await start();
+  // The single-address registration lock must never silently turn into open
+  // enrollment after a typo. Omitted, empty and multiple addresses differ.
+  for (const invalid of ['', 'no-domain', email + ',second@example.test']) {
+    await start(null,invalid,true);
+  }
+  await start(null,'  '+email.toUpperCase()+'  ');
+  const options = await (await fetch(origin+'/auth/options')).json();
+  assert.equal(options.restricted,true);
+  assert.ok(!JSON.stringify(options).includes(email));
+  const blocked = await Promise.all(['register','reset',undefined,null].map(async (purpose,index) => {
+    const outsider = index===0 ? 'case+alias@example.test' : 'other'+index+'@example.test';
+    const attempt = await post('email/start',{email:outsider,purpose});
+    assert.equal(attempt.status,204);
+    return cookie(attempt,'email');
+  }));
+  await assert.rejects(readFile(join(dir,'otp')),{code:'ENOENT'});
   const owner = native => post('owner',{password:ownerPassword,native});
   assert.equal((await post('owner',{password:'wrong',native:true})).status,401);
   const first = await bearer(await owner(true)), second = await bearer(await owner(true));
@@ -91,6 +116,11 @@ test('verified password setup, mobile sessions, concurrent reset and revocation'
   assert.equal(await space(second),ownerSpace);
   assert.equal((await post('email/start',{email,purpose:'unknown'})).status,422);
   const setup = await challenge('register');
+  const validCode = JSON.parse(await readFile(join(dir,'otp'),'utf8')).code;
+  for (const headers of blocked) {
+    for (const extra of [{},{password:old,native:true}])
+      assert.equal((await post('email/verify',{code:validCode,...extra},headers)).status,401);
+  }
   assert.equal((await setup()).status,422);
   for(const password of ['short',' '.repeat(10),'🧸'.repeat(129)]) {
     assert.equal((await setup({password})).status,422);
@@ -169,6 +199,14 @@ test('verified password setup, mobile sessions, concurrent reset and revocation'
   await space(otpSession,401);
   await start('other@example.test');
   assert.equal((await login(updated)).status,401);
+  // Locking new registrations preserves existing passwords and recovery.
+  await start(null,otpOnly);
+  assert.equal(await space(await bearer(await login(updated))),workspace);
+  const recover = await challenge('reset',email);
+  assert.equal(await space(await bearer(await recover({password:old,native:true}))),workspace);
+  await start(null,otpOnly);
+  const existing = await challenge(undefined,email);
+  assert.equal(await space(await bearer(await existing({native:true}))),workspace);
   await stop();
   const registry = await readFile(db+'.accounts');
   assert.ok(registry.includes('argon2id'));

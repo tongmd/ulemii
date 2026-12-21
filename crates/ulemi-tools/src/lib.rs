@@ -74,7 +74,7 @@ async fn fetch_public(input: &str) -> Result<String, &'static str> {
     }
     let client = reqwest::Client::builder()
         .no_proxy()
-        .user_agent("Ulemi/0.1")
+        .user_agent("Ulemii/0.1")
         .redirect(reqwest::redirect::Policy::none())
         .resolve_to_addrs(host, &addresses)
         .build()

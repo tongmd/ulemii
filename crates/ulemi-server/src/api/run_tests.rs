@@ -252,7 +252,7 @@ async fn guest_workspaces_isolate_host_services() {
         .await
         .unwrap();
     memory::rename(&a, "Guest").await.unwrap();
-    assert_eq!(memory::name(&b), "Ulemi");
+    assert_eq!(memory::name(&b), "Ulemii");
     assert_eq!(memory::name(&owner), "Owner");
     assert!(!memory::context(&a, "owner").contains("owner only"));
     assert!(memory::rules(&b).is_empty());
@@ -298,7 +298,7 @@ async fn memory_controls_allow_pausing_and_forgetting_but_no_new_text() {
     let save = |edit| call(&api, "/api/memory", Some(edit), StatusCode::OK);
     assert_eq!(
         read().await,
-        json!({"learning":true,"assistant_name":"Ulemi","rules":[]})
+        json!({"learning":true,"assistant_name":"Ulemii","rules":[]})
     );
     memory::remember(&state, "activity", "  Walking tours  ")
         .await
@@ -384,7 +384,7 @@ async fn memory_controls_allow_pausing_and_forgetting_but_no_new_text() {
     memory::rename(&state, "  ").await.unwrap();
     assert_eq!(
         call(&api, "/api/memory", None, StatusCode::OK).await["assistant_name"],
-        "Ulemi"
+        "Ulemii"
     );
     assert_eq!(
         save(json!({"id":id,"forget":true})).await["rules"],
@@ -614,7 +614,7 @@ async fn memory_markdown_is_private_atomic_and_authoritative_after_restart() {
     let other = State::new(Store::open(&other, 16).unwrap(), None)
         .provider_storage(other.with_added_extension("key"))
         .unwrap();
-    assert_eq!(memory::name(&other), "Ulemi");
+    assert_eq!(memory::name(&other), "Ulemii");
     assert!(memory::rules(&other).is_empty());
     let edited = raw
         .replace("> Kitty", "> Luna")

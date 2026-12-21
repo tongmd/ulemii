@@ -78,11 +78,11 @@ fn build(client: &Client, input: Lookup<'_>, key: Option<&str>) -> RequestBuilde
             .json(&json!({"url":url,"formats":["markdown"],"onlyMainContent":true})),
         (Lookup::Search(query), None) => client
             .post("https://api.keenable.ai/v1/search/public")
-            .header("X-Keenable-Title", "Ulemi")
+            .header("X-Keenable-Title", "Ulemii")
             .json(&json!({"query":query,"max_results":5})),
         (Lookup::Page(url), None) => client
             .get("https://api.keenable.ai/v1/fetch/public")
-            .header("X-Keenable-Title", "Ulemi")
+            .header("X-Keenable-Title", "Ulemii")
             .query(&[("url", url)]),
     }
 }

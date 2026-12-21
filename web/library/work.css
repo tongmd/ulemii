@@ -1,4 +1,4 @@
-/* Ulemi mini-app extensions (appended after library.css) */
+/* Ulemii mini-app extensions (appended after library.css) */
 main#root > * { min-width: 0; }
 input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):focus-visible,
 select:focus-visible,

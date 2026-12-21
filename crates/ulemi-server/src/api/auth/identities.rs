@@ -33,7 +33,8 @@ impl Target {
     pub(super) fn resolve(h: &Accounts, provider: &str, subject: &str) -> Api<Self> {
         let principal = digest(&format!("{provider}:{subject}"));
         let db = h.registry.snapshot();
-        if let Some(row) = db.get(Table::Accounts, &subject_key(&principal))
+        let existing = db.get(Table::Accounts, &subject_key(&principal));
+        if let Some(row) = existing
             && row["standalone"] != true
         {
             let workspace = row["workspace"].as_str().ok_or_else(denied)?;
@@ -51,6 +52,12 @@ impl Target {
                 method: Some(method.into()),
                 revision: Some(revision.into()),
             });
+        }
+        // A provider email, even if verified, never claims an email workspace.
+        // Require an explicit binding or an existing standalone identity before
+        // we can hand a code to a native client.
+        if h.registration_id.is_some() && existing.is_none() && !h.existing_workspace(&principal) {
+            return Err(denied());
         }
         Ok(Self {
             workspace: principal,
@@ -76,6 +83,9 @@ impl Target {
         match prior {
             Some(row) if row["standalone"] == true => {}
             Some(_) => return Err(denied()),
+            None if h.registration_id.is_some() && !h.existing_workspace(&self.workspace) => {
+                return Err(denied());
+            }
             None => {
                 h.registry
                     .write(Mutation {
@@ -198,7 +208,7 @@ pub(super) async fn list(Extract(h): Extract<Hub>, headers: HeaderMap) -> Api<Js
     };
     let providers: Vec<_> = ["google", "github"]
         .into_iter()
-        .filter(|p| oauth::enabled(p))
+        .filter(|p| h.can_enroll(&who.workspace) && oauth::enabled(p))
         .collect();
     let prefix = method_key(&who.workspace, "");
     let mut methods: Vec<Value> = h
@@ -236,6 +246,9 @@ pub(super) async fn authorize(
     Json(input): Json<Begin>,
 ) -> Api<Json<Value>> {
     let who = Manager::require(&h, &headers).await?;
+    if !h.can_enroll(&who.workspace) {
+        return Err(forbidden());
+    }
     if !oauth::enabled(&provider) {
         return Err(Fault::missing());
     }
@@ -404,6 +417,9 @@ pub(super) async fn confirm(
     Json(input): Json<Confirmation>,
 ) -> Api<StatusCode> {
     let who = Manager::require(&h, &headers).await?;
+    if !h.can_enroll(&who.workspace) {
+        return Err(forbidden());
+    }
     let key = confirmation(&who.session);
     let mut pending = h.pending.lock().await;
     if !matches!(pending.challenges.get(&key),Some((_,Challenge::Confirm(c))) if c.id==input.id && c.attempt.workspace==who.workspace)

@@ -42,7 +42,7 @@ async function isolated(t,respond) {
     child.on('error',fail).on('exit',()=>fail(Error(log)));
     child.stderr.on('data',chunk=>{
       log+=chunk;
-      const m=log.match(/Ulemi listening on (http:\/\/127\.0\.0\.1:\d+)\r?\n/);
+      const m=log.match(/Ulemii listening on (http:\/\/127\.0\.0\.1:\d+)\r?\n/);
       if(m)ok(m[1]);
     });
   });

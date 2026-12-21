@@ -65,7 +65,7 @@ async function start(t, handle) {
     child.once('exit', () => fail(new Error(output)));
     child.stderr.on('data', chunk => {
       output += chunk;
-      const match = output.match(/Ulemi listening on (http:\/\/127\.0\.0\.1:\d+)\r?\n/);
+      const match = output.match(/Ulemii listening on (http:\/\/127\.0\.0\.1:\d+)\r?\n/);
       if (match) ok(match[1] + '/api/');
     });
   });

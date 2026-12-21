@@ -187,7 +187,7 @@ enum DeviceWorkspaceScriptRunner {
             }
             guard receipt["pending"] as? Bool == true else { completion(.success(receipt)); return }
             guard remaining > 0 else {
-                completion(.failure(NSError(domain: "UlemiDevices", code: 6, userInfo: [NSLocalizedDescriptionKey: localText("The workspace has not confirmed the observations yet. Return to Ulemi and retry.", "工作区尚未确认收到读数，请返回 Ulemi 后重试。")])))
+                completion(.failure(NSError(domain: "UlemiDevices", code: 6, userInfo: [NSLocalizedDescriptionKey: localText("The workspace has not confirmed the observations yet. Return to Ulemii and retry.", "工作区尚未确认收到读数，请返回 Ulemii 后重试。")])))
                 return
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak webView] in

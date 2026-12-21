@@ -11,7 +11,7 @@ const DRIVE: &str = "https://www.googleapis.com/drive/v3/files";
 static SLOTS: Semaphore = Semaphore::const_new(16);
 static CLIENT: LazyLock<reqwest::Result<Client>> = LazyLock::new(|| {
     Client::builder()
-        .user_agent("Ulemi")
+        .user_agent("Ulemii")
         .no_proxy()
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())

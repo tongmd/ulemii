@@ -5,7 +5,7 @@ const originals=[
   {
     keyId:'orig-0',cover:0,
     title:t('云谷回声','Valley Echo'),
-    sub:t('Ulemi 原创 秋日缓慢散步','Ulemi Original Autumn Walk'),
+    sub:t('Ulemii 原创 秋日缓慢散步','Ulemii Original Autumn Walk'),
     bpm:76,key:60,pattern:[1,5,8,10,5,8,10,8],
     harmony:[1,5,6,4,1,2,5,1],bridge:[6,3,4,1,2,6,4,5],
     theme:['3-5-6-53','2-5---32','1-36--53','4-6-5---','3-5-8-75','6--5-4-2','32-5--72','1-------'],
@@ -14,7 +14,7 @@ const originals=[
   {
     keyId:'orig-1',cover:1,
     title:t('月光渡口','Moonlit Ferry'),
-    sub:t('Ulemi 原创 月夜轻舟曲','Ulemi Original Moonlit Boat'),
+    sub:t('Ulemii 原创 月夜轻舟曲','Ulemii Original Moonlit Boat'),
     bpm:82,key:58,pattern:[1,8,10,5,8,12],
     harmony:[6,4,1,5,2,3,4,6],bridge:[1,3,6,5,4,2,5,3],
     theme:['6--53-','4-6-8-','5---32','2--5--','4-2-4-','3-5-7-','8-6-45','6-----'],
@@ -23,7 +23,7 @@ const originals=[
   {
     keyId:'orig-2',cover:2,
     title:t('沿海慢车','Coastline'),
-    sub:t('Ulemi 原创 旅途钢琴曲','Ulemi Original Coastal Piano'),
+    sub:t('Ulemii 原创 旅途钢琴曲','Ulemii Original Coastal Piano'),
     bpm:94,key:62,pattern:[1,5,10,8,12,10,5,10],
     harmony:[4,5,3,6,2,5,1,1],bridge:[6,4,1,5,6,2,4,5],
     theme:['6-68-65-','5--7-95-','3-35--73','6---5-3-','4-46-42-','5-27-95-','8---53-2','3-------'],

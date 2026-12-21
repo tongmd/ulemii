@@ -58,8 +58,8 @@ final class BrowserModel: ObservableObject {
     func setBiometric(_ enabled: Bool) async throws {
         guard let current = connection, authenticated, workspaceReady else { throw AppLoginFailure.unavailable }
         guard enabled != biometricEnabled else { return }
-        let reason = enabled ? localText("Require authentication to open Ulemi", "打开 Ulemi 时验证身份")
-                             : localText("Turn off the Ulemi app lock", "关闭 Ulemi 应用锁")
+        let reason = enabled ? localText("Require authentication to open Ulemii", "打开 Ulemii 时验证身份")
+                             : localText("Turn off the Ulemii app lock", "关闭 Ulemii 应用锁")
         try await authenticate(reason) { check in
             guard current == connection, authenticated, workspaceReady else { throw CancellationError() }
             try CredentialStore.setProtection(enabled, for: current, context: check)
@@ -73,7 +73,7 @@ final class BrowserModel: ObservableObject {
         Task {
             do {
                 guard locked else { return }
-                try await authenticate(localText("Unlock Ulemi", "解锁 Ulemi")) { check in
+                try await authenticate(localText("Unlock Ulemii", "解锁 Ulemii")) { check in
                     guard locked, let saved = CredentialStore.loadForApp(context: check) else {
                         throw CredentialStore.StoreError.failed
                     }
@@ -398,7 +398,7 @@ struct RootView: View {
             if starting {
                 VStack(spacing: 20) {
                     BrandMotion(size: 132)
-                    Text("Ulemi").font(.system(size: 25, weight: .semibold, design: .rounded)).tracking(-0.7)
+                    Text("Ulemii").font(.system(size: 25, weight: .semibold, design: .rounded)).tracking(-0.7)
                 }
                 .scaleEffect(revealed || reduceMotion ? 1 : 0.94)
                 .opacity(revealed || reduceMotion ? 1 : 0)
@@ -669,7 +669,7 @@ struct ConnectionView: View {
 
     private var copy: (title: String, subtitle: String?, submit: String) {
         switch model.step {
-        case .login: return (localText("Hi, I'm Ulemi", "你好，我是 Ulemi"), nil, localText("Sign in", "登录"))
+        case .login: return (localText("Hi, I'm Ulemii", "你好，我是 Ulemii"), nil, localText("Sign in", "登录"))
         case .register: return (localText("Create account", "创建账号"), localText("We'll email you a verification code.", "我们会向你的邮箱发送验证码。"), localText("Send code", "发送验证码"))
         case .reset: return (localText("Reset password", "重设密码"), localText("Enter your email to get a reset code.", "输入邮箱以接收重设验证码。"), localText("Send code", "发送验证码"))
         case .verify: return model.resetting
@@ -691,7 +691,7 @@ struct LockedView: View {
 
     var body: some View {
         AuthScreen(
-            title: localText("Ulemi is locked", "Ulemi 已锁定"),
+            title: localText("Ulemii is locked", "Ulemii 已锁定"),
             subtitle: browser.biometricName != nil
                 ? localText("Unlock to continue.", "解锁以继续使用。")
                 : localText("Biometric unlock isn't available on this device. Sign in again to continue.", "此设备不支持生物识别解锁。请重新登录以继续。")

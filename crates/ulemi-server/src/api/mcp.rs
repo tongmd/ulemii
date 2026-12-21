@@ -42,7 +42,7 @@ struct Server {
 fn configured(raw: &str) -> Vec<Server> {
     let mut servers = vec![Server {
         id: "dates".into(),
-        label: "Ulemi Dates".into(),
+        label: "Ulemii Dates".into(),
         url: String::new(),
         token_env: None,
         protocol: None,

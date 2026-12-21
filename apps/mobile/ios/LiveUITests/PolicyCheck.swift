@@ -31,9 +31,9 @@ struct PolicyCheck {
         precondition(!attempts.isCurrent(old) && attempts.isCurrent(current))
         precondition(!c.isAppConnection)
         let privateSite = Connection.personal(password: "p")
-        precondition(privateSite.isAppConnection && privateSite.url?.host == "ulemi.pages.dev")
-        precondition(privateSite.accepts(host:"ulemi.pages.dev", port:443, protocolName:"https", realm:"Ulemi", method:NSURLAuthenticationMethodHTTPBasic, failures:0))
-        precondition(!privateSite.contains(URL(string:"https://app.ulemi.stonezhang.com/")!))
+        precondition(privateSite.isAppConnection && privateSite.url?.host == "app.ulemii.com")
+        precondition(privateSite.accepts(host:"app.ulemii.com", port:443, protocolName:"https", realm:"Ulemi", method:NSURLAuthenticationMethodHTTPBasic, failures:0))
+        precondition(!privateSite.contains(URL(string:"https://ulemii.com/")!))
         for (tag, region, zone, expected) in [
             ("en-US", "US", "Asia/Shanghai", RegionalLanguage.zh),
             ("fr", "TW", "Europe/Paris", .zh),
@@ -56,7 +56,7 @@ struct PolicyCheck {
         let loginCode = try? Connection.loginCode("  um-abcdef2345\n")
         precondition(loginCode == "UM-ABCDEF2345")
         precondition((try? Connection.loginCode("UM-0123456789")) == nil)
-        precondition(Connection.browserLoginURL.absoluteString == "https://ulemi.pages.dev/login?device=1")
+        precondition(Connection.browserLoginURL.absoluteString == "https://app.ulemii.com/login?device=1")
         precondition(c.workspaceRequest == nil)
         precondition(privateSite.workspaceRequest?.url == privateSite.url)
         print("Connection, language, authentication and first-use policy checks passed")

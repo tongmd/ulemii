@@ -265,7 +265,7 @@ async function phoneRequest(action,args={}){
   let result;
   if(iosPhone)result=await iosPhone.postMessage({id,action,args});
   else{
-    if(!nativePhone || !phonePort)throw new Error(tr('请在手机里重新打开 Ulemi。','Reopen Ulemi on your phone.'));
+    if(!nativePhone || !phonePort)throw new Error(tr('请在手机里重新打开 Ulemii。','Reopen Ulemii on your phone.'));
     result=await new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>{phoneRequests.delete(id);reject(new Error(tr('未收到手机回执，请先检查操作结果。','No response. Check your phone before trying again.')));},action==='linkAccount'?600000:120000);
       phoneRequests.set(id,res=>{clearTimeout(timer);phoneRequests.delete(id);resolve(res);});
@@ -650,12 +650,12 @@ async function loginMethods(info,warning){
     const prompt=titled(title);
     const password=element('input');
     password.type='password';password.autocomplete='current-password';password.maxLength=256;
-    password.placeholder=tr('Ulemi 登录密码','Ulemi password');
+    password.placeholder=tr('Ulemii 登录密码','Ulemii password');
     password.setAttribute('aria-label',password.placeholder);
     prompt.append(actionButton('‹ '+loginTitle(),()=>loginMethods()));
     if(entry)prompt.append(group(rowItem(providerName(id),entry.account)));
     if(entry?.current)prompt.append(element('p','',tr('解绑后，这台设备会退出登录。','Unlinking will sign you out on this device.')));
-    else if(!entry)prompt.append(element('p','',tr('先验证 Ulemi 密码，再选择要绑定的账号。','Verify your Ulemi password, then choose the account to link.')));
+    else if(!entry)prompt.append(element('p','',tr('先验证 Ulemii 密码，再选择要绑定的账号。','Verify your Ulemii password, then choose the account to link.')));
     const next=actionButton(entry?tr('确认解绑','Unlink account'):tr('继续','Continue'),async()=>{
       const value=password.value;
       if(!value)return password.focus();
@@ -669,7 +669,7 @@ async function loginMethods(info,warning){
           }
         }else if(!await authorizeAccount(methodsURL+'/'+id,{password:value},nativePhone))return;
       }catch(e){
-        if(e.status===403)throw new Error(tr('Ulemi 密码不正确，请重试。','Incorrect Ulemi password. Try again.'));
+        if(e.status===403)throw new Error(tr('Ulemii 密码不正确，请重试。','Incorrect Ulemii password. Try again.'));
         if(e.status===429)throw new Error(tr('尝试次数过多，请稍后再试。','Too many attempts. Try again later.'));
         throw e;
       }
@@ -713,8 +713,8 @@ function signInDevice(title){
   const back=goConnections();
   back.addEventListener('click',clear);
   body.append(back,element('p','',tr(
-    '在另一台设备打开 Ulemi，选择「工作区登录」或「使用登录码或工作区密码」。登录码只能使用一次，3 分钟内有效。请勿发给他人。',
-    'In Ulemi on your other device, choose “Workspace sign-in” or “Use a login code or workspace password”. The code works once for 3 minutes. Never share it.')),issue);
+    '在另一台设备打开 Ulemii，选择「工作区登录」或「使用登录码或工作区密码」。登录码只能使用一次，3 分钟内有效。请勿发给他人。',
+    'In Ulemii on your other device, choose “Workspace sign-in” or “Use a login code or workspace password”. The code works once for 3 minutes. Never share it.')),issue);
 }
 async function connectionsDrawer(){
   const body=titled('connections');
@@ -761,7 +761,7 @@ async function connectionsDrawer(){
   // Keep the option to disconnect a previously configured service.
   if(provider?.custom) {
     const disconnect=actionButton(tr('断开连接','Disconnect'),async()=>{
-      if(!confirm(tr('之后的对话将由 Ulemi 的默认服务处理。继续吗？','Future conversations will use Ulemi’s default service. Continue?')))return;
+      if(!confirm(tr('之后的对话将由 Ulemii 的默认服务处理。继续吗？','Future conversations will use Ulemii’s default service. Continue?')))return;
       await api('/api/provider','PUT',{revision:provider.revision,custom:false});
       if(drawerMode==='connections')await connectionsDrawer();
     });
@@ -1111,7 +1111,7 @@ function openPhoneAction(action,args){
 }
 function phoneHandoff(card,text){
   const devices=deviceInfo.devices;
-  card.append(element('p','',devices.length?tr('选择接收草稿的手机。','Choose a phone to receive the draft.'):tr('在手机上打开 Ulemi，选择“连接手机”。','Open Ulemi on your phone and choose Connect phone.')));
+  card.append(element('p','',devices.length?tr('选择接收草稿的手机。','Choose a phone to receive the draft.'):tr('在手机上打开 Ulemii，选择“连接手机”。','Open Ulemii on your phone and choose Connect phone.')));
   for(const d of devices)card.append(actionButton(d.platform+' '+d.id.slice(-4),()=>handoff(d,text),'primary'));
 }
 function eventTime({start,end}){

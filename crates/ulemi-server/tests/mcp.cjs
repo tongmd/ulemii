@@ -96,11 +96,11 @@ test('MCP discovery, approval and revocation across both HTTP protocol generatio
   });
   const base=await new Promise((resolve,reject)=>{
     child.once('error',reject);
-    child.once('exit',()=>reject(new Error('Failed to start Ulemi')));
+    child.once('exit',()=>reject(new Error('Failed to start Ulemii')));
     let log='';
     child.stderr.on('data',chunk=>{
       log+=chunk;
-      const m=log.match(/Ulemi listening on (http:\/\/127\.0\.0\.1:\d+)\r?\n/);
+      const m=log.match(/Ulemii listening on (http:\/\/127\.0\.0\.1:\d+)\r?\n/);
       if(m)resolve(m[1]+'/api/');
     });
   });

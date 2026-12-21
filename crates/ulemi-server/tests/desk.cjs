@@ -76,7 +76,7 @@ async function start(t, mock) {
     child.once('exit', () => reject(new Error('Server exited before startup\n' + output)));
     child.stderr.setEncoding('utf8').on('data', chunk => {
       output += chunk;
-      const address = output.match(/Ulemi listening on (http:\/\/127\.0\.0\.1:\d+)\r?\n/);
+      const address = output.match(/Ulemii listening on (http:\/\/127\.0\.0\.1:\d+)\r?\n/);
       if (address) accept(address[1]);
     });
   });
@@ -240,7 +240,7 @@ test('homepage answers, concurrent tasks, history and explicit creation', {timeo
   const home = await page.request.get('/', {headers});
   assert.equal(home.status(), 200);
   assert.equal(home.headers()['cache-control'], 'private, no-store');
-  assert.equal((await page.request.get('/ulemi.apk', {headers})).status(), 404);
+  assert.equal((await page.request.get('/ulemii.apk', {headers})).status(), 404);
   assert.equal((await page.request.get('/api/apps', {headers})).status(), 403);
   assert.equal((await page.request.get('/', {headers:{...headers,'sec-fetch-dest':'iframe'}})).status(), 403);
   assert.equal((await page.request.post('/api/desk', {headers})).status(), 403);
@@ -1009,7 +1009,7 @@ for (const drops of [1, 3]) test('assistant rename survives ' + (drops === 1 ? '
     document.querySelector('#goal').placeholder === '给 小米 发消息');
   const page = await context.newPage();
   await page.goto('/');
-  assert.equal(await page.locator('.brand-label').first().textContent(), 'Ulemi');
+  assert.equal(await page.locator('.brand-label').first().textContent(), 'Ulemii');
   await page.fill('#goal', prompt);
   await page.click('#create');
   if (drops === 3) await page.locator('#desk-turns .desk-error').getByRole('button', {name: '重试'}).click();

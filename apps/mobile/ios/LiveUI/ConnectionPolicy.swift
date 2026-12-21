@@ -1,7 +1,7 @@
 import Foundation
 
 struct Connection: Codable, Equatable {
-    static let defaultAddress = "https://ulemi.pages.dev/"
+    static let defaultAddress = "https://app.ulemii.com/"
     static let browserLoginURL = URL(string: defaultAddress + "login?device=1")!
     static func personal(password: String) -> Connection {
         Connection(address: defaultAddress, username: "stone", password: password, realm: "Ulemi")

@@ -279,7 +279,7 @@ fn nickname(db: &Document) -> &str {
     db.get(Table::Accounts, ACCOUNT)
         .and_then(|s| s["assistant_name"].as_str())
         .filter(|s| !s.is_empty())
-        .unwrap_or("Ulemi")
+        .unwrap_or("Ulemii")
 }
 
 fn style(db: &Document) -> &str {
@@ -579,7 +579,7 @@ fn mutation(db: &Document, edit: &Edit, auto: Option<&str>) -> Api<Option<Mutati
             if name.chars().count() > 32 || name.chars().any(char::is_control) {
                 return Err(Fault::bad("invalid assistant name"));
             }
-            let name = if name.is_empty() { "Ulemi" } else { name };
+            let name = if name.is_empty() { "Ulemii" } else { name };
             if nickname(db) == name {
                 return Ok(None);
             }

@@ -31,7 +31,7 @@ async function workspace(t) {
     server.once('exit', () => fail(Error(log)));
     server.stderr.on('data', chunk => {
       log += chunk;
-      const match = log.match(/Ulemi listening on (http:\/\/127\.0\.0\.1:\d+)\r?\n/);
+      const match = log.match(/Ulemii listening on (http:\/\/127\.0\.0\.1:\d+)\r?\n/);
       if (match) ok(match[1]);
     });
   });

@@ -21,7 +21,8 @@ import javax.crypto.spec.GCMParameterSpec;
 /** The saved session exists under exactly one key. A protected key requires
  * strong biometric authorization for every encrypt or decrypt operation. */
 final class Credentials {
-    private static final String KEY = "ulemi.workspace", STRONG = KEY + ".biometric";
+    // A saved session is valid only for the workspace origin that issued it.
+    private static final String KEY = "ulemi.workspace." + Transport.HOST, STRONG = KEY + ".biometric";
     private final Activity owner;
     private final SharedPreferences prefs;
     private CancellationSignal active;

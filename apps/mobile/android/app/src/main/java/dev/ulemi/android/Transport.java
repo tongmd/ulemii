@@ -19,9 +19,10 @@ import org.json.JSONObject;
 // One authenticated HTTPS origin. No password, raw Authorization header or
 // arbitrary Android interface is exposed to scripts or sandboxed app frames.
 final class Transport {
-    static final String HOME = "https://ulemi.pages.dev/";
+    static final String HOST = "app.ulemii.com";
+    static final String HOME = "https://" + HOST + "/";
     static boolean trusted(Uri uri) {
-        return "https".equals(uri.getScheme()) && "ulemi.pages.dev".equals(uri.getEncodedAuthority());
+        return "https".equals(uri.getScheme()) && HOST.equals(uri.getEncodedAuthority());
     }
 
     static boolean workspace(Uri uri) {

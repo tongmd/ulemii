@@ -84,7 +84,7 @@ test('only a trusted feature tap builds a checked, reusable revision', {timeout:
     server.once('exit',()=>reject(Error(output)));
     server.stderr.setEncoding('utf8').on('data',chunk=>{
       output+=chunk;
-      const match=output.match(/Ulemi listening on (http:\/\/127\.0\.0\.1:\d+)\r?\n/);
+      const match=output.match(/Ulemii listening on (http:\/\/127\.0\.0\.1:\d+)\r?\n/);
       if (match) accept(match[1]);
     });
   });

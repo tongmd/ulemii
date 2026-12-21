@@ -270,7 +270,7 @@ test('same-account OAuth, PKCE, refresh and isolated grants survive restart', as
       child.stderr.on('data', c => {
         audit += c;
         output += c;
-        if (output.includes('Ulemi listening on')) resolve();
+        if (output.includes('Ulemii listening on')) resolve();
       });
       child.once('exit', () => reject(Error(output)));
       child.once('error', reject);
@@ -730,6 +730,40 @@ async function identityChecks({ api, browser, origin, provider, dir, owner, gues
   assert.equal((await handoff()).status(), 401);
   assert.equal(await space(a), workspace);
   assert.equal(await space(await login('github', 1)), workspace);
+
+  // A registration lock must cover browser callbacks and native handoffs.
+  // Google actor 1 has the owner's exact verified email but was just revoked.
+  const previous = await space(await login('github', 10));
+  await stop();
+  await start({ ULEMI_REGISTRATION_EMAIL: email });
+  assert.equal(await space(await login('github', 10)), previous);
+  assert.ok(await space(await login('google', 42))); // legacy standalone account
+  assert.equal(await space(await login('google', 2)), workspace);
+  assert.equal(await space(await login('github', 1)), workspace);
+  assert.deepEqual((await methods(b)).providers, []);
+  assert.equal((await post(b, authPath('github'), { password, mobile: true })).status(), 403);
+  assert.equal((await post(b, authPath('google'), { password })).status(), 403);
+  assert.equal((await post(b, '/api/login-methods/confirm', { id: randomUUID(), confirmed: true })).status(), 403);
+  const beforeLock = fs.readdirSync(location).sort();
+  for (const [name, actor] of [['google', 1], ['google', 17], ['github', 17]]) {
+    for (const mobile of [false, true]) {
+      const rejected = await context();
+      const challenge = mobile ? '?challenge=' + 'a'.repeat(64) : '';
+      const callback = await authorize(rejected, '/auth/' + name + challenge, name, actor, false);
+      const reply = await get(rejected, callback);
+      assert.equal(reply.headers().location, mobile ? 'ulemi://signin?error=1' : '/login?error=1');
+      assert.equal((await get(rejected, '/api/phone')).status(), 401);
+      await rejected.close();
+    }
+  }
+  assert.deepEqual(fs.readdirSync(location).sort(), beforeLock);
+  for (const name of ['google', 'github']) {
+    const item = await prepare(a, name, 17);
+    assert.equal((await confirm(a, item)).status(), 204);
+    const reply = await (await login(name, 17, true))();
+    assert.equal(reply.status(), 200);
+    assert.equal(await space(await context(basic((await reply.json()).token))), workspace);
+  }
 
   const waiting = await prepare(a, 'github', 7);
   const reset = await register(email, 'reset', randomUUID());

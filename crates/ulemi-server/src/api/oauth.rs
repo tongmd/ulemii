@@ -181,7 +181,7 @@ static CLIENT: LazyLock<reqwest::Result<Client>> = LazyLock::new(|| {
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
-        .user_agent("Ulemi")
+        .user_agent("Ulemii")
         .connect_timeout(Duration::from_secs(4))
         .timeout(Duration::from_secs(10))
         .build()

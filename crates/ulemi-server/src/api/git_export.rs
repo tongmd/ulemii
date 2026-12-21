@@ -46,7 +46,7 @@ fn history(db: &StoreSnapshot, id: &str) -> Api<Bytes> {
         let seconds = row["updated"].as_u64().unwrap_or_default() / 1000;
         out.extend_from_slice(
             format!(
-                "commit refs/heads/main\ncommitter Ulemi <app@ulemi.invalid> {seconds} +0000\n"
+                "commit refs/heads/main\ncommitter Ulemii <app@ulemi.invalid> {seconds} +0000\n"
             )
             .as_bytes(),
         );

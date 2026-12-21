@@ -45,6 +45,7 @@ struct Accounts {
     password: String,
     mailer: Option<PathBuf>,
     email_ids: Option<Vec<String>>,
+    registration_id: Option<String>,
     registry: Store,
     root: PathBuf,
     owner: Router,
@@ -158,6 +159,38 @@ impl Pending {
 }
 
 impl Accounts {
+    fn can_enroll(&self, workspace: &str) -> bool {
+        self.registration_id
+            .as_deref()
+            .is_none_or(|id| id == workspace)
+    }
+
+    // Workspaces created before the credentials index are opened at startup.
+    // An uninitialized cell from a failed open is not proof of registration.
+    fn existing_workspace(&self, workspace: &str) -> bool {
+        self.spaces
+            .read()
+            .unwrap()
+            .get(workspace)
+            .is_some_and(|cell| cell.initialized())
+    }
+
+    fn allows_email(&self, workspace: &str, purpose: Option<&EmailPurpose>) -> bool {
+        if self
+            .email_ids
+            .as_ref()
+            .is_some_and(|ids| !ids.iter().any(|id| id == workspace))
+        {
+            return false;
+        }
+        // The legacy code-only flow can also create an account. Restrict it
+        // along with registration, but keep sign-in and recovery for members.
+        self.can_enroll(workspace)
+            || (!matches!(purpose, Some(EmailPurpose::Register))
+                && (password::record(self, workspace).is_some()
+                    || self.existing_workspace(workspace)))
+    }
+
     fn cookie_name(&self, name: &str) -> String {
         let prefix = if self.origin.starts_with("https:") {
             "__Host-"
@@ -371,7 +404,19 @@ fn ip_limit(headers: &HeaderMap, kind: &str) -> String {
 }
 
 pub async fn service(state: State, db: &FilePath) -> Result<Router, StartupError> {
+    let registration_id = std::env::var_os("ULEMI_REGISTRATION_EMAIL")
+        .map(|raw| {
+            let address = raw.to_str().unwrap_or_default().trim().to_ascii_lowercase();
+            if !valid_address(&address) {
+                return Err("ULEMI_REGISTRATION_EMAIL must be one email address");
+            }
+            Ok(digest(&format!("email:{address}")))
+        })
+        .transpose()?;
     let Some(raw) = std::env::var_os("ULEMI_PUBLIC_ORIGIN") else {
+        if registration_id.is_some() {
+            return Err("ULEMI_REGISTRATION_EMAIL requires ULEMI_PUBLIC_ORIGIN".into());
+        }
         return Ok(router(state));
     };
     let origin = raw.into_string().map_err(|_| "Invalid public origin")?;
@@ -396,6 +441,7 @@ pub async fn service(state: State, db: &FilePath) -> Result<Router, StartupError
         origin,
         password,
         mailer: std::env::var_os("ULEMI_MAILER").map(PathBuf::from),
+        registration_id,
         email_ids: std::env::var_os("ULEMI_SIGNIN_EMAILS").map(|list| {
             list.to_string_lossy()
                 .split(',')
@@ -442,7 +488,7 @@ pub async fn service(state: State, db: &FilePath) -> Result<Router, StartupError
     let public = Router::new()
         .route(
             "/health",
-            get(|| async { Json(json!({"status":"ok","service":"ulemi"})) }),
+            get(|| async { Json(json!({"status":"ok","service":"ulemii"})) }),
         )
         .route(
             "/favicon.ico",
@@ -492,7 +538,7 @@ pub async fn service(state: State, db: &FilePath) -> Result<Router, StartupError
                 )
             }),
         )
-        .route("/ulemi.apk", get(android_package))
+        .route("/ulemii.apk", get(android_package))
         .route("/auth/options", get(options))
         .route("/auth/owner", post(owner))
         .route("/auth/logout", post(logout))
@@ -641,7 +687,7 @@ async fn options(Extract(h): Extract<Hub>, headers: HeaderMap) -> Json<Value> {
     Json(json!({
         "signed_in": h.identity(&headers).await.is_ok(),
         "email": h.mailer.is_some(),
-        "restricted": h.email_ids.is_some(),
+        "restricted": h.email_ids.is_some() || h.registration_id.is_some(),
         "google": oauth::enabled("google"),
         "github": oauth::enabled("github")
     }))
@@ -814,10 +860,7 @@ async fn email_start(
         return Err(Fault::bad("Invalid email"));
     }
     let workspace = digest(&format!("email:{address}"));
-    let allowed = h
-        .email_ids
-        .as_ref()
-        .is_none_or(|ids| ids.contains(&workspace));
+    let allowed = h.allows_email(&workspace, input.purpose.as_ref());
     {
         let mut pending = h.pending.lock().await;
         pending.limit(format!("cool/{workspace}"), 1, 60)?;
@@ -925,6 +968,9 @@ async fn email_verify(
         return Err(denied());
     };
     drop(pending);
+    if !h.allows_email(&workspace, purpose.as_ref()) {
+        return Err(denied());
+    }
     let expected = password::record(&h, &workspace);
     // Reveal registration state only after checking the email code. A verified
     // OTP-only account may set its first password without losing its workspace.

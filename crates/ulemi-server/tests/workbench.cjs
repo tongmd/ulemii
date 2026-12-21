@@ -26,7 +26,7 @@ function startServer(dir) {
     server.once('exit', () => reject(new Error('Server exited before startup\n' + output)));
     server.stderr.setEncoding('utf8').on('data', chunk => {
       output += chunk;
-      const address = output.match(/Ulemi listening on (http:\/\/127\.0\.0\.1:\d+)\r?\n/);
+      const address = output.match(/Ulemii listening on (http:\/\/127\.0\.0\.1:\d+)\r?\n/);
       if (address) accept(address[1]);
     });
   });

@@ -28,7 +28,7 @@ pub(super) async fn open(
     // Safari should see only the individual app icon on a shortcut page.
     let shell = shell.replace("/assets/icon.png", &format!("/mini/{id}/icon.png"));
     Ok(Html(shell.replace(
-        "<title>Ulemi</title>",
+        "<title>Ulemii</title>",
         &format!(
             r#"<title>{label}</title>
 <link rel="manifest" crossorigin="use-credentials" href="/mini/{id}/app.webmanifest">

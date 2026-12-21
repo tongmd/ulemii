@@ -6,7 +6,7 @@ final class PhonePolicyTests: XCTestCase {
     private let app = Connection.personal(password: "example")
 
     func testOnlyAuthenticatedWorkspaceMainDocuments() {
-        func allowed(_ frame: String = Connection.defaultAddress, host: String = "ulemi.pages.dev",
+        func allowed(_ frame: String = Connection.defaultAddress, host: String = "app.ulemii.com",
                      port: Int = 0, main: Bool = true, current: Bool = true,
                      page: String = Connection.defaultAddress) -> Bool {
             PhonePolicy.allows(connection: app, scheme: "https", host: host, port: port, main: main,
@@ -18,10 +18,10 @@ final class PhonePolicyTests: XCTestCase {
         XCTAssertFalse(allowed(current: false))
         XCTAssertFalse(allowed(host: "external.example"))
         XCTAssertFalse(allowed(port: 8443))
-        for url in ["about:blank", "about:srcdoc", "https://ulemi.pages.dev.invalid/",
-                    "https://ulemi.pages.dev/auth/link/aaa", "https://ulemi.pages.dev/mini/x/%2e%2e/",
-                    "https://ulemi.pages.dev/mini/x/index.html", "https://ulemi.pages.dev/api/apps",
-                    "https://ulemi.pages.dev/login", "https://ulemi.pages.dev/mini//"] {
+        for url in ["about:blank", "about:srcdoc", "https://app.ulemii.com.invalid/",
+                    "https://app.ulemii.com/auth/link/aaa", "https://app.ulemii.com/mini/x/%2e%2e/",
+                    "https://app.ulemii.com/mini/x/index.html", "https://app.ulemii.com/api/apps",
+                    "https://app.ulemii.com/login", "https://app.ulemii.com/mini//"] {
             XCTAssertFalse(allowed(url))
             XCTAssertFalse(allowed(page: url))
         }

@@ -49,10 +49,11 @@ final class OnboardingPolicyTests: XCTestCase {
     func testPrivateWorkspaceOnly() {
         let connection = Connection.personal(password: "fixture")
         XCTAssertTrue(connection.isAppConnection)
-        XCTAssertEqual(connection.url?.absoluteString, "https://ulemi.pages.dev/")
-        XCTAssertTrue(connection.accepts(host: "ulemi.pages.dev", port: 443, protocolName: "https",
+        XCTAssertEqual(connection.url?.absoluteString, "https://app.ulemii.com/")
+        XCTAssertTrue(connection.accepts(host: "app.ulemii.com", port: 443, protocolName: "https",
                                          realm: "Ulemi", method: NSURLAuthenticationMethodHTTPBasic, failures: 0))
-        XCTAssertFalse(connection.contains(URL(string: "https://app.ulemi.stonezhang.com/")!))
+        XCTAssertFalse(connection.contains(URL(string: "https://ulemii.com/")!))
+        XCTAssertNil(Connection(address: "https://other.example/", username: "stone", password: "fixture", realm: "Ulemi").workspaceRequest)
         XCTAssertFalse(Connection(address: Connection.defaultAddress, username: "other", password: "fixture", realm: "Ulemi").isAppConnection)
     }
     func testLanguageUsesPhoneRegionOrTimeZone() {
@@ -158,13 +159,13 @@ private final class LoginFixture: URLProtocol {
         var body = Data("{\"token\":\"\(token)\"}".utf8)
         var status = 200
         XCTAssertEqual(url.scheme, "https")
-        XCTAssertEqual(url.host, "ulemi.pages.dev")
+        XCTAssertEqual(url.host, "app.ulemii.com")
         var fields: [String: Any] = [:]
         if url.path != "/auth/options", url.path != "/auth/logout" {
             XCTAssertNil(secret)
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
-            XCTAssertEqual(request.value(forHTTPHeaderField: "Origin"), "https://ulemi.pages.dev")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Origin"), "https://app.ulemii.com")
             var payload = request.httpBody ?? Data()
             if let stream = request.httpBodyStream {
                 stream.open()
@@ -228,7 +229,7 @@ final class DeviceLoginTests: XCTestCase {
     func testLoginCodeAndPasswordWithLocalTransport() async throws {
         let session = localSession()
         defer { session.invalidateAndCancel() }
-        XCTAssertEqual(Connection.browserLoginURL.absoluteString, "https://ulemi.pages.dev/login?device=1")
+        XCTAssertEqual(Connection.browserLoginURL.absoluteString, "https://app.ulemii.com/login?device=1")
         XCTAssertThrowsError(try Connection.loginCode("UM-0123456789"))
         XCTAssertThrowsError(try Connection.loginCode("UM-ABCD"))
         let guest = try await LoginVerifier.signIn(" um-abcdef2345\n", session: session)

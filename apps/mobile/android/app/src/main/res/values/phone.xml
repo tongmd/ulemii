@@ -6,7 +6,7 @@
     <string name="phone_unavailable">手机没有可处理此操作的应用。</string>
     <string name="dictation_unavailable">系统听写不可用，请试试键盘上的麦克风。</string>
     <string name="phone_invalid">请检查输入的内容、日期和时间。</string>
-    <string name="phone_foreground">请返回 Ulemi 后再试。</string>
+    <string name="phone_foreground">请返回 Ulemii 后再试。</string>
     <string name="phone_no_calendar">请先在手机上启用可写入的个人日历。</string>
     <string name="phone_uncertain">无法确认保存结果，请先查看手机日历，避免重复添加。</string>
     <string name="phone_changed">安排内容有变，请重新确认。</string>

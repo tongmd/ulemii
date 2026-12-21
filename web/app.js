@@ -474,7 +474,7 @@ function menu(open) {
 }
 // Names belong to the signed-in workspace, never to browser storage or a past turn.
 // Reads may finish out of order. A successful rename supersedes all pending reads.
-let assistantName='Ulemi', profileRead=0, renameRequest=0, appliedRename=0;
+let assistantName='Ulemii', profileRead=0, renameRequest=0, appliedRename=0;
 
 function composerHint() {
   const hint = current ? t(revision ? 'change' : 'ask') : tr('给 '+assistantName+' 发消息','Message '+assistantName);
@@ -501,7 +501,7 @@ function setAssistant(name) {
   if (typeof name !== 'string') return;
   const input = $('#assistant-name');
   const untouched = input && input.value === assistantName;
-  assistantName = name.trim() || 'Ulemi';
+  assistantName = name.trim() || 'Ulemii';
   renderAssistant();
   if (untouched) input.value = assistantName;
   if (input && !input.disabled) input.dispatchEvent(new Event('input'));

@@ -71,7 +71,7 @@ console.log(JSON.stringify({content:{path:args[3].split('/contents/')[1]},commit
     server.once('exit',()=>reject(Error(output)));
     server.stderr.setEncoding('utf8').on('data',chunk=>{
       output+=chunk;
-      const match=output.match(/Ulemi listening on (http:\/\/127\.0\.0\.1:\d+)/);
+      const match=output.match(/Ulemii listening on (http:\/\/127\.0\.0\.1:\d+)/);
       if (match) accept(match[1]);
     });
   });

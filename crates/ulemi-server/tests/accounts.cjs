@@ -40,7 +40,7 @@ test('browser challenges, single-use device codes and durable isolated workspace
     let log='';
     server.once('error',fail);
     server.once('exit',()=>fail(Error(log)));
-    server.stderr.on('data',chunk=>{log+=chunk;if(log.includes('Ulemi listening on '+origin))ready();});
+    server.stderr.on('data',chunk=>{log+=chunk;if(log.includes('Ulemii listening on '+origin))ready();});
   });
   await start();
   browser=await chromium.launch().catch(()=>chromium.launch({channel:'chrome'}));

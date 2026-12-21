@@ -52,7 +52,7 @@ function pinRow(app) {
   const icon=appIcon(app.spec.title,app.spec.icon);
   const feedback=element('p','',iosPhone ?
     bilingual('在 Safari 点分享，选择“添加到主屏幕”。','In Safari, tap Share, then Add to Home Screen.') :
-    bilingual('打开同一应用，数据保存在 Ulemi。','Opens this app with your Ulemi data.'));
+    bilingual('打开同一应用，数据保存在 Ulemii。','Opens this app with your Ulemii data.'));
   feedback.id='pin-feedback';
   info.append(element('strong','',app.spec.title),feedback);
   const pin=button(bilingual('添加到桌面','Add to home screen'),'primary',async()=>{
@@ -62,7 +62,7 @@ function pinRow(app) {
       return;
     }
     if (android) {
-      feedback.textContent=bilingual('请更新 Ulemi 安卓客户端后再添加。','Update Ulemi for Android to add shortcuts.');
+      feedback.textContent=bilingual('请更新 Ulemii 安卓客户端后再添加。','Update Ulemii for Android to add shortcuts.');
       return;
     }
     pin.disabled=true;

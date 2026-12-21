@@ -67,7 +67,7 @@ async function start(children, dir, model, enabled) {
     child.once('exit', () => reject(new Error('Server exited before startup')));
     child.stderr.setEncoding('utf8').on('data', chunk => {
       output += chunk;
-      const match = output.match(/Ulemi listening on (http:\/\/127\.0\.0\.1:\d+)\r?\n/);
+      const match = output.match(/Ulemii listening on (http:\/\/127\.0\.0\.1:\d+)\r?\n/);
       if (match) accept(match[1]);
     });
   });
