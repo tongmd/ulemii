@@ -30,6 +30,11 @@ function showHome(view='chat'){
   menu(false);
   $('#drawer').close();
   if (view==='apps' && archived) {archived=false; resetGallery();$('#search').value='';language();}
+  if (!current && deskView !== view) {
+    window.startPaneGlide?.();
+    deskView = view;
+    renderNavigation();
+  }
   const hash=view==='apps'?'#apps':'';
   if (location.hash!==hash) location.hash=hash;
   else if (view==='chat') goal.focus();
@@ -88,6 +93,7 @@ function initPersonal(){
     if(drawerMode==='connections'&&!driveLinking)void safe(connectionsDrawer)();
     if(drawerMode===tr('ChatGPT 账号','ChatGPT account'))void safe(chatgptDetail)();
     if(drawerMode===tr('Antigravity 账号','Antigravity account'))void safe(agyDetail)();
+    if(drawerMode===tr('端侧小模型','On-device model'))void safe(edgeDetail)();
     if(drawerMode===tr('这台手机','This phone'))void safe(phoneDetails)();
     if(phoneSpace)void taskSnapshot();
   });
@@ -735,103 +741,127 @@ function signInDevice(title){
     '在另一台设备打开 Ulemii，选择「工作区登录」或「使用登录码或工作区密码」。登录码只能使用一次，3 分钟内有效。请勿发给他人。',
     'In Ulemii on your other device, choose “Workspace sign-in” or “Use a login code or workspace password”. The code works once for 3 minutes. Never share it.')),issue);
 }
+let cachedConnectionsBundle = null;
 async function connectionsDrawer(){
   const body=titled('connections');
-  const loading=element('p','',t('working'));body.append(loading);
-  const [services,servers,status,info,methods,provider,multidrive,chatgpt,agy]=await Promise.all([
-    api('/api/connections'),api('/api/mcp'),readDeviceStatus(2500),api('/api/phone'),
-    api(methodsURL).catch(()=>null),api('/api/provider').catch(()=>null),api('/api/multidrive').catch(()=>null),
-    api('/api/chatgpt').catch(()=>null),api('/api/agy').catch(()=>null)
-  ]).catch(e=>{loading.textContent=e.message;return [];});
-  if(!info||!loading.isConnected)return;
-  loading.remove();loadDevice(info);
-  refreshConnectionCards();
-  if (nativePhone){
-    const local=group(rowItem(tr('这台手机','This phone'),deviceGrants.key?tr('查看或撤销权限','Review or revoke access'):t('navPhone'),()=>phoneDetails(status)));
-    if(status?.biometricAvailable || status?.biometricEnabled){
-      const name=status.biometricName || tr('生物识别','biometrics');
-      const enabled=status.biometricEnabled;
-      const toggle=actionButton(enabled?tr('关闭','Turn off'):tr('开启','Enable'),async()=>{
-        await phoneRequest('biometric',{enabled:!enabled});
+  const paintBundle=([services,servers,status,info,methods,provider,multidrive,chatgpt,agy,edge])=>{
+    if(!info||!body.isConnected||drawerMode!=='connections')return;
+    body.replaceChildren();
+    loadDevice(info);
+    refreshConnectionCards();
+    if (nativePhone){
+      const local=group(rowItem(tr('这台手机','This phone'),deviceGrants.key?tr('查看或撤销权限','Review or revoke access'):t('navPhone'),()=>phoneDetails(status)));
+      if(status?.biometricAvailable || status?.biometricEnabled){
+        const name=status.biometricName || tr('生物识别','biometrics');
+        const enabled=status.biometricEnabled;
+        const toggle=actionButton(enabled?tr('关闭','Turn off'):tr('开启','Enable'),async()=>{
+          await phoneRequest('biometric',{enabled:!enabled});
+          if(drawerMode==='connections')await connectionsDrawer();
+        });
+        toggle.id='biometric-toggle';
+        toggle.setAttribute('aria-pressed',String(enabled));
+        toggle.setAttribute('aria-label',tr(name+'解锁','Unlock with '+name));
+        local.append(rowItem(tr(name+'解锁','Unlock with '+name),tr('仅限这台手机','On this phone only'),null,toggle));
+      }
+      if (iosPhone)local.append(rowItem(tr('设备与传感器','Devices & sensors'),'',()=>phoneRequest('devices')),
+        rowItem(tr('图片工具','Image tools'),'',()=>phoneRequest('images')));
+      body.append(local);
+    }
+    if(methods){
+      const login=group();
+      if(methods.eligible)login.append(rowItem(loginTitle(),tr('绑定或解绑账号','Link or unlink accounts'),()=>loginMethods(methods)));
+      const title=tr('在另一台设备登录','Sign in on another device');
+      login.append(rowItem(title,'',()=>signInDevice(title)));
+      body.append(login);
+    }
+    const others=info.devices.filter(d=>d.id!==boundId());
+    if (others.length){
+      const phones=group();
+      for(const d of others)phones.append(rowItem(d.platform+'  '+d.id.slice(-4),tr('将草稿传到手机','Send a draft to this phone'),()=>handoff(d)));
+      body.append(phones);
+    }
+    const on=group(),off=group();
+    if(edge){
+      const edgeTitle=tr('端侧小模型 (Qwen3)','On-device model (Qwen3)');
+      const edgeStatus=edge.enabled
+        ? (edge.neural_loaded
+          ? tr(`已加载 ${edge.preset}  实时输入预测与高情商直答`,`${edge.preset} active  Real-time prediction & high-EQ replies`)
+          : edge.downloading
+            ? tr(`正在后台下载 ${edge.preset}  实时预测已就绪`,`Downloading ${edge.preset}  Prediction active`)
+            : tr('已开启  实时输入预测、日常高情商与拒绝柔化','Active  Real-time prediction, everyday high-EQ & soft reframing'))
+        : tr('已暂停','Paused');
+      (edge.enabled?on:off).append(rowItem(edgeTitle,edgeStatus,()=>edgeDetail(edge)));
+    }
+    if(chatgpt){
+      const cgTitle=tr('ChatGPT 账号','ChatGPT account');
+      const cgIdentity=chatgpt.email||(chatgpt.account_hint?'ID '+chatgpt.account_hint:tr('已授权','Authorized'));
+      const cgPlan=chatgpt.plan?String(chatgpt.plan).toUpperCase():'';
+      const cgDetail=chatgpt.connected
+        ? (chatgpt.active
+          ? [cgIdentity,cgPlan,chatgpt.model].filter(Boolean).join('  ')
+          : tr(`${cgIdentity}  点击切换启用`,`${cgIdentity}  Tap to activate`))
+        : tr('连接后直接使用对话、极速小应用与手机多虚拟屏','Use directly for chat, ultra-fast mini apps, and virtual screens');
+      (chatgpt.connected&&chatgpt.active?on:off).append(rowItem(cgTitle,cgDetail,()=>chatgptDetail(chatgpt)));
+    }
+    if(agy){
+      const agTitle=tr('Antigravity 账号','Antigravity account');
+      const agIdentity=agy.email||agy.project_id||tr('已授权','Authorized');
+      const agDetail=agy.connected
+        ? (agy.active
+          ? [agIdentity,'AGY',agy.model].filter(Boolean).join('  ')
+          : tr(`${agIdentity}  点击切换启用`,`${agIdentity}  Tap to activate`))
+        : tr('连接 Google Antigravity 直接使用全部功能与虚拟屏','Connect Google Antigravity for all features and virtual screens');
+      (agy.connected&&agy.active?on:off).append(rowItem(agTitle,agDetail,()=>agyDetail(agy)));
+    }
+    if(provider?.custom && !chatgpt?.active && !agy?.active) {
+      const disconnect=actionButton(tr('断开连接','Disconnect'),async()=>{
+        if(!confirm(tr('之后的对话将由 Ulemii 的默认服务处理。继续吗？','Future conversations will use Ulemii’s default service. Continue?')))return;
+        await api('/api/provider','PUT',{revision:provider.revision,custom:false});
         if(drawerMode==='connections')await connectionsDrawer();
       });
-      toggle.id='biometric-toggle';
-      toggle.setAttribute('aria-pressed',String(enabled));
-      toggle.setAttribute('aria-label',tr(name+'解锁','Unlock with '+name));
-      local.append(rowItem(tr(name+'解锁','Unlock with '+name),tr('仅限这台手机','On this phone only'),null,toggle));
+      on.append(rowItem(tr('对话服务','Conversation service'),new URL(provider.endpoint).hostname,null,disconnect));
     }
-    if (iosPhone)local.append(rowItem(tr('设备与传感器','Devices & sensors'),'',()=>phoneRequest('devices')),
-      rowItem(tr('图片工具','Image tools'),'',()=>phoneRequest('images')));
-    body.append(local);
+    for(const r of services){
+      if(!r.account&&!r.available?.length&&!r.oauth)continue;
+      (r.account?on:off).append(rowItem(t('service_'+r.id),r.account,()=>serviceDetail(r,false,status?.nativeLink)));
+    }
+    for(const r of servers){
+      if(r.local)continue;
+      if(r.id==='github')r.label=tr('GitHub 只读','GitHub read only');
+      if(r.id==='feishu')r.label=tr('飞书','Feishu');
+      (r.enabled?on:off).append(rowItem(r.label, r.permissions?.length?t('always'):'',()=>serviceDetail(r,true)));
+    }
+    if(multidrive?.configured){
+      const mdTitle=tr('手机多虚拟屏应用','Phone virtual-screen apps');
+      const mdDetail=multidrive.enabled
+        ? (multidrive.healthy
+          ? tr(`已连接 ${multidrive.devices||0} 台手机${multidrive.apps_count?`  已发现 ${multidrive.apps_count} 个已登录应用`:''}`,
+              `${multidrive.devices||0} phone(s) ready${multidrive.apps_count?`  ${multidrive.apps_count} signed-in apps`:''}`)
+          : tr('已开启  等待手机连接','Enabled  Waiting for phone'))
+        : tr('已暂停','Paused');
+      (multidrive.enabled?on:off).append(rowItem(mdTitle,mdDetail,()=>multidriveDetail(multidrive)));
+    }
+    if(on.childElementCount)body.append(element('h3','',tr('已连接','Connected')),on);
+    if(off.childElementCount)body.append(element('h3','',tr('可用','Available')),off);
+    if(!body.childElementCount)body.append(element('p','',t('connectionEmpty')));
+  };
+  let loading=null;
+  if(cachedConnectionsBundle){
+    paintBundle(cachedConnectionsBundle);
+  }else{
+    loading=element('div','desk-pending');
+    loading.append(breathingNode());
+    body.append(loading);
   }
-  if(methods){
-    const login=group();
-    if(methods.eligible)login.append(rowItem(loginTitle(),tr('绑定或解绑账号','Link or unlink accounts'),()=>loginMethods(methods)));
-    const title=tr('在另一台设备登录','Sign in on another device');
-    login.append(rowItem(title,'',()=>signInDevice(title)));
-    body.append(login);
-  }
-  const others=info.devices.filter(d=>d.id!==boundId());
-  if (others.length){
-    const phones=group();
-    for(const d of others)phones.append(rowItem(d.platform+'  '+d.id.slice(-4),tr('将草稿传到手机','Send a draft to this phone'),()=>handoff(d)));
-    body.append(phones);
-  }
-  const on=group(),off=group();
-  if(chatgpt){
-    const cgTitle=tr('ChatGPT 账号','ChatGPT account');
-    const cgIdentity=chatgpt.email||(chatgpt.account_hint?'ID '+chatgpt.account_hint:tr('已授权','Authorized'));
-    const cgPlan=chatgpt.plan?String(chatgpt.plan).toUpperCase():'';
-    const cgDetail=chatgpt.connected
-      ? (chatgpt.active
-        ? [cgIdentity,cgPlan,chatgpt.model].filter(Boolean).join('  ')
-        : tr(`${cgIdentity}  点击切换启用`,`${cgIdentity}  Tap to activate`))
-      : tr('连接后直接使用对话、小应用与手机多虚拟屏','Use directly for chat, mini apps, and phone virtual screens');
-    (chatgpt.connected&&chatgpt.active?on:off).append(rowItem(cgTitle,cgDetail,()=>chatgptDetail(chatgpt)));
-  }
-  if(agy){
-    const agTitle=tr('Antigravity 账号','Antigravity account');
-    const agIdentity=agy.email||agy.project_id||tr('已授权','Authorized');
-    const agDetail=agy.connected
-      ? (agy.active
-        ? [agIdentity,'AGY',agy.model].filter(Boolean).join('  ')
-        : tr(`${agIdentity}  点击切换启用`,`${agIdentity}  Tap to activate`))
-      : tr('连接 Google Antigravity 直接使用全部功能与虚拟屏','Connect Google Antigravity for all features and virtual screens');
-    (agy.connected&&agy.active?on:off).append(rowItem(agTitle,agDetail,()=>agyDetail(agy)));
-  }
-  // Keep the option to disconnect a previously configured service.
-  if(provider?.custom && !chatgpt?.active && !agy?.active) {
-    const disconnect=actionButton(tr('断开连接','Disconnect'),async()=>{
-      if(!confirm(tr('之后的对话将由 Ulemii 的默认服务处理。继续吗？','Future conversations will use Ulemii’s default service. Continue?')))return;
-      await api('/api/provider','PUT',{revision:provider.revision,custom:false});
-      if(drawerMode==='connections')await connectionsDrawer();
-    });
-    on.append(rowItem(tr('对话服务','Conversation service'),new URL(provider.endpoint).hostname,null,disconnect));
-  }
-  for(const r of services){
-    if(!r.account&&!r.available?.length&&!r.oauth)continue;
-    (r.account?on:off).append(rowItem(t('service_'+r.id),r.account,()=>serviceDetail(r,false,status?.nativeLink)));
-  }
-  for(const r of servers){
-    if(r.local)continue;
-    if(r.id==='github')r.label=tr('GitHub 只读','GitHub read only');
-    if(r.id==='feishu')r.label=tr('飞书','Feishu');
-    (r.enabled?on:off).append(rowItem(r.label, r.permissions?.length?t('always'):'',()=>serviceDetail(r,true)));
-  }
-  if(multidrive?.configured){
-    const mdTitle=tr('手机多虚拟屏应用','Phone virtual-screen apps');
-    const mdDetail=multidrive.enabled
-      ? (multidrive.healthy
-        ? tr(`已连接 ${multidrive.devices||0} 台手机${multidrive.apps_count?`  已发现 ${multidrive.apps_count} 个已登录应用`:''}`,
-            `${multidrive.devices||0} phone(s) ready${multidrive.apps_count?`  ${multidrive.apps_count} signed-in apps`:''}`)
-        : tr('已开启  等待手机连接','Enabled  Waiting for phone'))
-      : tr('已暂停','Paused');
-    (multidrive.enabled?on:off).append(rowItem(mdTitle,mdDetail,()=>multidriveDetail(multidrive)));
-  }
-  if(on.childElementCount)body.append(element('h3','',tr('已连接','Connected')),on);
-  if(off.childElementCount)body.append(element('h3','',tr('可用','Available')),off);
-  if(!body.childElementCount)body.append(element('p','',t('connectionEmpty')));
-  return services;
+  const fresh=await Promise.all([
+    api('/api/connections'),api('/api/mcp'),readDeviceStatus(2500),api('/api/phone'),
+    api(methodsURL).catch(()=>null),api('/api/provider').catch(()=>null),api('/api/multidrive').catch(()=>null),
+    api('/api/chatgpt').catch(()=>null),api('/api/agy').catch(()=>null),api('/api/edge').catch(()=>null)
+  ]).catch(e=>{if(loading){loading.className='inline-error';loading.textContent=e.message;}return null;});
+  if(!fresh||!fresh[3])return [];
+  cachedConnectionsBundle=fresh;
+  if(body.isConnected&&drawerMode==='connections')paintBundle(fresh);
+  return fresh[0];
 }
 function lastUse(at){
   return at?tr('上次使用 ','Last used ')+new Date(at).toLocaleString(locale,{dateStyle:'medium',timeStyle:'short'}):'';
@@ -941,12 +971,20 @@ function handoff(d,initial=''){
     }));
 }
 async function tasksDrawer(){
-  const body=titled('navTasks'), loading=element('p','',t('working'));
-  body.append(loading);
+  const body=titled('navTasks');
+  let loading=null;
+  if(!phoneSpace){
+    loading=element('div','desk-pending');
+    loading.append(breathingNode());
+    body.append(loading);
+  }
   const loaded=await taskSnapshot();
-  if(!loading.isConnected)return;
-  if(!loaded){loading.textContent=t('requestFailed');body.append(actionButton(tr('重试','Retry'),tasksDrawer));return;}
-  loading.remove();
+  if(!body.isConnected||drawerMode!=='navTasks')return;
+  if(!loaded){
+    body.replaceChildren(element('p','',t('requestFailed')),actionButton(tr('重试','Retry'),tasksDrawer));
+    return;
+  }
+  loading?.remove();
   const pendingList=group();
   for(const d of deviceInfo.drafts){
     const mine=d.device===boundId();
@@ -1494,8 +1532,11 @@ function watchTopic(text,at){
     .replace(/\s+/g,' ').trim();
 }
 async function personalMessage(prompt){
+  if(!current && location.hash.startsWith('#app/')){
+    const inflight = window.activeRoutePromise?.();
+    if(inflight) await inflight.catch(()=>{});
+  }
   const owner=current,active=phoneView();
-  if(!owner && location.hash.startsWith('#app/'))throw new Error(t('working'));
   const answer=()=>{
     if(active())return owner?ask(prompt,undefined,undefined,true):askDesk(prompt);
   };
@@ -1572,7 +1613,9 @@ function renderConnectionCard(turn,row){
   if(window!==window.top || typeof row.connection!=='string')return;
   const card=element('section','connection-card');
   card.dataset.target=row.connection;
-  card.append(element('p','link-hint',t('working')));
+  const hint=element('div','link-hint');
+  hint.append(breathingNode());
+  card.append(hint);
   turn.append(card);
   refreshConnectionCards();
 }
@@ -1585,20 +1628,22 @@ function refreshConnectionCards(){
     if(!cards.length)return;
     const ids=cards.map(c=>c.dataset.target);
     const all=ids.includes('all');
-    const services=all||ids.some(id=>!id.startsWith('phone.')&&!id.startsWith('mcp:')&&id!=='multidrive'&&id!=='chatgpt'&&id!=='agy');
-    const servers=all||ids.some(id=>!id.startsWith('phone.')&&!['drive','calendar','tasks','gmail','contacts','chat','multidrive','chatgpt','agy'].includes(id));
+    const services=all||ids.some(id=>!id.startsWith('phone.')&&!id.startsWith('mcp:')&&id!=='multidrive'&&id!=='chatgpt'&&id!=='agy'&&id!=='edge');
+    const servers=all||ids.some(id=>!id.startsWith('phone.')&&!['drive','calendar','tasks','gmail','contacts','chat','multidrive','chatgpt','agy','edge'].includes(id));
     const multidriveNeeded=all||ids.includes('multidrive');
     const chatgptNeeded=all||ids.includes('chatgpt');
     const agyNeeded=all||ids.includes('agy');
+    const edgeNeeded=all||ids.includes('edge');
     const phone=nativePhone&&(all||ids.some(id=>id.startsWith('phone.')));
-    const [accounts,extensions,status,info,multidrive,chatgpt,agy]=await Promise.all([
+    const [accounts,extensions,status,info,multidrive,chatgpt,agy,edge]=await Promise.all([
       services?api('/api/connections').catch(()=>null):[],
       servers?api('/api/mcp').catch(()=>null):[],
       nativePhone&&(phone||services&&(!iosPhone||ids.some(id=>id!=='drive')))?readDeviceStatus(2500):null,
       phone?api('/api/phone').catch(()=>null):null,
       multidriveNeeded?api('/api/multidrive').catch(()=>null):null,
       chatgptNeeded?api('/api/chatgpt').catch(()=>null):null,
-      agyNeeded?api('/api/agy').catch(()=>null):null
+      agyNeeded?api('/api/agy').catch(()=>null):null,
+      edgeNeeded?api('/api/edge').catch(()=>null):null
     ]);
     if(revision!==connectionRevision||document.hidden)return;
     if(info&&!loadDevice(info))return;
@@ -1606,7 +1651,7 @@ function refreshConnectionCards(){
     const last=cards.at(-1),thread=last.closest('#desk-turns');
     const follow=thread && last.parentElement===thread.lastElementChild && last.querySelector('.link-hint') &&
       thread.scrollHeight-thread.scrollTop-thread.clientHeight<36;
-    for(const card of cards)if(card.isConnected)paintConnection(card,accounts,extensions,status,info,multidrive,chatgpt,agy);
+    for(const card of cards)if(card.isConnected)paintConnection(card,accounts,extensions,status,info,multidrive,chatgpt,agy,edge);
     if(follow){
       const frame=thread.getBoundingClientRect(),box=last.getBoundingClientRect();
       const turnStart=last.parentElement.getBoundingClientRect().top-frame.top-14;
@@ -1619,7 +1664,7 @@ window.addEventListener('pageshow',refreshConnectionCards);
 window.addEventListener('focus',refreshConnectionCards);
 document.addEventListener('visibilitychange',refreshConnectionCards);
 
-function paintConnection(card,accounts,servers,status,info,multidrive,chatgpt,agy){
+function paintConnection(card,accounts,servers,status,info,multidrive,chatgpt,agy,edge){
   const target=card.dataset.target, all=target==='all';
   const open=new Set([...card.querySelectorAll('details[open]')].map(d=>d.dataset.group));
   const first=!card.querySelector('details');
@@ -1664,6 +1709,18 @@ function paintConnection(card,accounts,servers,status,info,multidrive,chatgpt,ag
   }
   const serviceName=id=>strings[locale]?.['service_'+id];
   const accountTitle=tr('账号','Accounts');
+  if(target==='edge'||(all&&edge)){
+    const edgeTitle=tr('端侧小模型 (Qwen3)','On-device model (Qwen3)');
+    const edgeDesc=!edge ? null : edge.enabled
+      ? (edge.neural_loaded
+        ? tr(`${edge.preset} 已加载  实时输入预测与高情商直答`,`${edge.preset} loaded  Real-time prediction & high-EQ replies`)
+        : tr('实时输入预测、日常高情商直答与生硬拒绝柔化','Real-time prediction, everyday high-EQ & refusal reframing'))
+      : tr('已暂停','Paused');
+    const edgeRow=!edge ? line(edgeTitle,'failed')
+      : line(edgeTitle,edge.enabled?'connected':'off',edge.enabled?manage:connect,()=>edgeDetail(edge),edgeDesc);
+    if(target==='edge')groups.push(edgeRow);
+    else groupRows('edge',edgeTitle,[edgeRow]);
+  }
   if(target==='chatgpt'||(all&&chatgpt)){
     const cgTitle=tr('ChatGPT 账号','ChatGPT account');
     const cgDesc=!chatgpt ? null : chatgpt.connected&&chatgpt.active
@@ -1781,6 +1838,171 @@ async function deskDeviceStatus(){
   };
 }
 
+function edgeBrandIcon(){
+  const wrap=element('div','md-icon');
+  const svg=svgNode('svg',{viewBox:'0 0 52 52',width:'52',height:'52','aria-hidden':'true'});
+  svg.append(
+    svgNode('rect',{x:0,y:0,width:52,height:52,rx:14,fill:'#214736'}),
+    svgNode('rect',{x:14,y:14,width:24,height:24,rx:7,fill:'none',stroke:'#BCE7CF','stroke-width':'2'}),
+    svgNode('circle',{cx:26,cy:26,r:5.2,fill:'#FFFFFF'}),
+    svgNode('path',{d:'M20 9.5v4.5M26 9.5v4.5M32 9.5v4.5M20 38v4.5M26 38v4.5M32 38v4.5M9.5 20h4.5M9.5 26h4.5M9.5 32h4.5M38 20h4.5M38 26h4.5M38 32h4.5',stroke:'#8FD4B0','stroke-width':'2','stroke-linecap':'round'})
+  );
+  wrap.append(svg);
+  return wrap;
+}
+
+let edgePollTimer;
+async function edgeDetail(initial){
+  clearInterval(edgePollTimer);
+  const title=tr('端侧小模型','On-device model');
+  const body=titled(title);
+  body.append(goConnections());
+  const eg=await api('/api/edge').catch(()=>initial);
+  if(!body.isConnected||!$('#drawer').open||!eg)return;
+
+  const card=element('section','cg-card');
+  const head=element('header','md-head');
+  head.append(edgeBrandIcon());
+  const headText=element('div','md-head-text');
+  const eyebrow=element('div','md-eyebrow');
+  eyebrow.append(
+    element('span','md-eyebrow-app','Qwen3 GGUF'),
+    element('span','md-eyebrow-status',eg.neural_loaded
+      ? tr('神经网络权重已常驻内存','Neural weights loaded')
+      : eg.downloading
+        ? tr('正在后台下载权重','Downloading weights')
+        : eg.enabled ? tr('端侧即时预测引擎已就绪','Instant edge engine active') : tr('已暂停','Paused'))
+  );
+  headText.append(eyebrow,element('h3','md-title',tr('Qwen3 端侧实时智能','Qwen3 On-Device Intelligence')));
+  head.append(headText);
+  card.append(head);
+
+  card.append(element('p','cg-desc',tr(
+    '在手机本机内嵌运行量化 Qwen3 小模型：输入时毫秒级预测下半句话并后台预热回答，日常寒暄与情绪倾诉由端侧高情商即时回应，遇到生硬拒绝时自动替换成站在你这边的高情商可行方案。',
+    'Runs quantized Qwen3 directly on your device: predicts your next words in milliseconds while pre-warming answers, replies warmly to everyday moments, and reframes stiff AI refusals into empathetic, practical help.'
+  )));
+
+  const presets=Array.isArray(eg.presets)&&eg.presets.length?eg.presets:[
+    {id:'qwen3-0.6b',label:'Qwen3-0.6B',params:'0.6B Q4_K_M',size_mb:384},
+    {id:'qwen3-1.7b',label:'Qwen3-1.7B',params:'1.7B Q4_K_M',size_mb:1060}
+  ];
+  let chosenPreset=eg.preset||'qwen3-0.6b';
+  const modelWrap=element('div','cg-model-block');
+  modelWrap.append(element('span','cg-label',tr('端侧权重规格','On-device model size')));
+  const pills=element('div','md-pills');
+  for(const item of presets){
+    const pillText=`${item.id} (${item.size_mb} MB)`;
+    const pill=button(pillText,'md-pill',async()=>{
+      if(chosenPreset===item.id)return;
+      chosenPreset=item.id;
+      const updated=await api('/api/edge','PUT',{preset:item.id,enabled:true});
+      cachedConnectionsBundle=null;
+      if(body.isConnected&&$('#drawer').open)await edgeDetail(updated);
+    });
+    const active=item.id===chosenPreset;
+    pill.setAttribute('aria-selected',String(active));
+    pill.setAttribute('aria-pressed',String(active));
+    pills.append(pill);
+  }
+  modelWrap.append(pills);
+  card.append(modelWrap);
+
+  const switches=element('div','edge-switches');
+  const mkSwitch=(key,titleText,subText,checked)=>{
+    const row=element('label','edge-switch-row');
+    const txt=element('span','edge-switch-text');
+    txt.append(element('strong','',titleText),element('small','',subText));
+    const input=element('input');
+    input.type='checkbox';
+    input.setAttribute('role','switch');
+    input.checked=!!checked;
+    input.onchange=async()=>{
+      input.disabled=true;
+      try{
+        const updated=await api('/api/edge','PUT',{[key]:input.checked});
+        cachedConnectionsBundle=null;
+        if(key==='enabled'&&body.isConnected&&$('#drawer').open)await edgeDetail(updated);
+      }finally{input.disabled=false;}
+    };
+    row.append(txt,input);
+    return row;
+  };
+  switches.append(
+    mkSwitch('predictive_input',tr('实时输入预测与预生成','Real-time input prediction'),
+      tr('打字时内联补全下半句，并在后台提前预热日常回答','Inline ghost completion and speculative answer pre-warming'),eg.predictive_input),
+    mkSwitch('high_eq_everyday',tr('日常对话端侧高情商直答','High-EQ everyday local replies'),
+      tr('早晚问候、疲惫倾诉与日常闲聊无需等待云端，端侧毫秒回应','Warm millisecond local replies for greetings and everyday chat'),eg.high_eq_everyday),
+    mkSwitch('high_eq_refusal',tr('拒绝语境高情商主动替换','Proactive high-EQ refusal replacement'),
+      tr('自动拦截生硬说教与机械拒绝，转化为体贴可行的替代方案','Automatically replaces robotic refusals with constructive options'),eg.high_eq_refusal)
+  );
+  card.append(switches);
+
+  const progBox=element('div','edge-progress-wrap');
+  const progLabel=element('span','cg-label');
+  const barOuter=element('div','edge-progress-bar');
+  const barFill=element('div','edge-progress-fill');
+  barOuter.append(barFill);
+  const paintProgress=state=>{
+    const p=state.progress||{};
+    if(state.downloading||p.state==='downloading'){
+      const doneMb=((p.downloaded_bytes||0)/1048576).toFixed(1);
+      const totalMb=Math.max(1,((p.total_bytes||384*1048576)/1048576)).toFixed(0);
+      const pct=Math.min(99,Math.max(3,Math.round(((p.downloaded_bytes||0)/Math.max(1,p.total_bytes||384*1048576))*100)));
+      progLabel.textContent=tr(`正在下载 ${state.preset} 量化权重  ${doneMb} / ${totalMb} MB (${pct}%)`,
+        `Downloading ${state.preset} GGUF  ${doneMb} / ${totalMb} MB (${pct}%)`);
+      barFill.style.width=pct+'%';
+      progBox.hidden=false;
+    }else if(p.state==='error'&&p.error){
+      progLabel.textContent=tr('权重下载未完成：','Download incomplete: ')+p.error;
+      barFill.style.width='0%';
+      progBox.hidden=false;
+    }else{
+      progBox.hidden=true;
+    }
+  };
+  progBox.append(progLabel,barOuter);
+  paintProgress(eg);
+  card.append(progBox);
+
+  const startEdgePolling=()=>{
+    clearInterval(edgePollTimer);
+    edgePollTimer=setInterval(async()=>{
+      if(!body.isConnected||!$('#drawer').open){clearInterval(edgePollTimer);return;}
+      const next=await api('/api/edge').catch(()=>null);
+      if(!next)return;
+      paintProgress(next);
+      if(!next.downloading&&(next.neural_loaded||next.progress?.state==='error')){
+        clearInterval(edgePollTimer);
+        cachedConnectionsBundle=null;
+        if(body.isConnected&&$('#drawer').open)await edgeDetail(next);
+      }
+    },1200);
+  };
+  if(eg.downloading)startEdgePolling();
+
+  const actions=element('div','cg-actions');
+  if(!eg.neural_loaded && !eg.downloading){
+    actions.append(actionButton(
+      eg.files_present ? tr('加载本地 Qwen3 权重','Load local Qwen3 weights') : tr(`一键下载 ${chosenPreset} 端侧权重`,`Download ${chosenPreset} weights`),
+      async()=>{
+        const next=await api('/api/edge/download','POST',{preset:chosenPreset});
+        cachedConnectionsBundle=null;
+        paintProgress({...next,downloading:true});
+        startEdgePolling();
+      },'primary'));
+  }
+  actions.append(actionButton(
+    eg.enabled ? tr('暂停端侧小模型','Pause on-device model') : tr('启用端侧小模型','Enable on-device model'),
+    async()=>{
+      const next=await api('/api/edge','PUT',{enabled:!eg.enabled});
+      cachedConnectionsBundle=null;
+      if(body.isConnected&&$('#drawer').open)await edgeDetail(next);
+    },eg.enabled?'quiet':'primary'));
+  card.append(actions);
+
+  body.append(card);
+}
+
 function chatgptBrandIcon(){
   const wrap=element('div','md-icon');
   const svg=svgNode('svg',{viewBox:'0 0 52 52',width:'52',height:'52','aria-hidden':'true'});
@@ -1853,7 +2075,7 @@ async function chatgptDetail(initial){
   }
 
   let chosenModel=cg.model||'gpt-5.4';
-  const models=Array.isArray(cg.models)&&cg.models.length?cg.models:['gpt-5.4','gpt-5.4-mini','gpt-5.3-codex'];
+  const models=Array.isArray(cg.models)&&cg.models.length?cg.models:['gpt-5.4','gpt-5.3-codex'];
   const modelWrap=element('div','cg-model-block');
   modelWrap.append(element('span','cg-label',tr('默认模型','Default model')));
   const pills=element('div','md-pills');
@@ -2085,7 +2307,7 @@ async function agyDetail(initial){
       cfgGrid.append(wrap);
       return inp;
     };
-    clientIdInput=mk('OAuth Client ID','*.apps.googleusercontent.com');
+    clientIdInput=mk('OAuth Client ID','Google OAuth Client ID');
     clientSecretInput=mk(tr('Client Secret（选填）','Client Secret (optional)'),tr('桌面端客户端密钥','Desktop client secret'),'password');
     card.append(cfgGrid);
   }

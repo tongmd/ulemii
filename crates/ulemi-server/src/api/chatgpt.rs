@@ -30,7 +30,7 @@ const AUTH_CLAIM: &str = "https://api.openai.com/auth";
 const PROFILE_CLAIM: &str = "https://api.openai.com/profile";
 pub(super) const STORAGE_KEY: &str = "chatgpt/local";
 pub(super) const DEFAULT_MODEL: &str = "gpt-5.4";
-const PRESET_MODELS: &[&str] = &["gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex"];
+const PRESET_MODELS: &[&str] = &["gpt-5.4", "gpt-5.3-codex"];
 
 static HTTP: LazyLock<Client> = LazyLock::new(|| {
     Client::builder()
@@ -977,6 +977,7 @@ async fn send_codex_request(
     raw_items: &[Value],
     tools: &[Value],
     json_output: bool,
+    ultra_fast: bool,
 ) -> Api<Value> {
     let binding = model
         .chatgpt
@@ -985,12 +986,22 @@ async fn send_codex_request(
     let creds = fresh_credentials(binding).await?;
     let (instructions, input) = split_instructions_and_input(raw_items, json_output);
 
-    let mut text_cfg = json!({"verbosity": "medium"});
+    let url = codex_url();
+    let chosen_model = if ultra_fast {
+        std::env::var("ULEMI_FAST_MODEL")
+            .ok()
+            .filter(|s| valid_model_slug(s))
+            .unwrap_or_else(|| model.name.clone())
+    } else {
+        model.name.clone()
+    };
+
+    let mut text_cfg = json!({"verbosity": if ultra_fast { "low" } else { "medium" }});
     if json_output {
         text_cfg["format"] = json!({"type": "json_object"});
     }
     let mut body = json!({
-        "model": model.name,
+        "model": chosen_model,
         "store": false,
         "stream": true,
         "instructions": instructions,
@@ -998,6 +1009,10 @@ async fn send_codex_request(
         "text": text_cfg,
         "include": ["reasoning.encrypted_content"],
     });
+    if ultra_fast {
+        body["service_tier"] = json!("fast");
+        body["reasoning"] = json!({"effort": "low"});
+    }
     if !tools.is_empty() {
         let functions: Vec<Value> = tools
             .iter()
@@ -1018,7 +1033,6 @@ async fn send_codex_request(
     }
 
     let timeout_secs = if json_output { 270 } else { 120 };
-    let url = codex_url();
     let mut response = client_for(&url)
         .post(&url)
         .bearer_auth(&creds.access_token)
@@ -1170,12 +1184,23 @@ pub(super) async fn respond(
     input: &mut Vec<Value>,
     tools: &[Value],
 ) -> Api<agent::Reply> {
-    let response = send_codex_request(model, input, tools, false).await?;
+    let response = send_codex_request(model, input, tools, false, false).await?;
     agent::parse_responses_output(response, input)
 }
 
 pub(super) async fn chat(model: &Model, messages: &[Value], json_output: bool) -> Api<Value> {
-    let response = send_codex_request(model, messages, &[], json_output).await?;
+    let response = send_codex_request(model, messages, &[], json_output, false).await?;
+    match agent::parse_responses_output(response, &mut Vec::new())? {
+        agent::Reply::Answer(text) => Ok(json!({"role": "assistant", "content": text})),
+        agent::Reply::Calls(_) => Err(upstream("Unexpected tool call")),
+    }
+}
+
+pub(super) async fn chat_fast(model: &Model, messages: &[Value], json_output: bool) -> Api<Value> {
+    let response = match send_codex_request(model, messages, &[], json_output, true).await {
+        Ok(resp) => resp,
+        Err(_) => send_codex_request(model, messages, &[], json_output, false).await?,
+    };
     match agent::parse_responses_output(response, &mut Vec::new())? {
         agent::Reply::Answer(text) => Ok(json!({"role": "assistant", "content": text})),
         agent::Reply::Calls(_) => Err(upstream("Unexpected tool call")),

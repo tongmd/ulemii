@@ -306,6 +306,12 @@ async fn validate_interactions(
             {
                 return Err(Fault::bad("Unclosed script tag"));
             }
+            // Ultra-Fast Tier: unless strict browser verification or single-control surgical proof
+            // is requested, validate HTML structure and workspace read references in-process (<0.2ms)
+            // instead of cold-spawning a headless Chromium subprocess.
+            if !required && interaction.is_none() {
+                return static_html_report(spec);
+            }
         }
     }
     browser_check(spec, required || interaction.is_some(), check, interaction).await

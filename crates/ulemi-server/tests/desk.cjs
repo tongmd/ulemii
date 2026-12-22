@@ -399,11 +399,8 @@ test('homepage answers, concurrent tasks, history and explicit creation', {timeo
   await visibleReply(search);
   await page.locator('#desk a[href="' + source.url + '"]').waitFor();
   const calculated = await finish(await submit(math, result.id));
-  const trace = (await visibleReply(math)).locator('.tool-trace span');
-  const labels = await trace.allTextContents();
-  assert.equal(labels.length, 2);
-  assert.match(labels[0], /^✓ .*calc/i);
-  assert.match(labels[1], /^✓ .*unit/i);
+  const mathTurn = await visibleReply(math);
+  assert.equal(await mathTurn.locator('.tool-trace').count(), 0);
   const expectedTools = [{name: 'calculate', ok: true}, {name: 'convert_units', ok: true}];
   assert.deepEqual(calculated.tools, expectedTools);
   assert.ok(!JSON.stringify(calculated).includes('opaque-fixture'));
@@ -412,8 +409,8 @@ test('homepage answers, concurrent tasks, history and explicit creation', {timeo
   if (!await page.isVisible('#menu-panel')) await page.click('#menu');
     if (!await page.isVisible('.menu-row')) await page.click('.menu-more-summary');
   await page.locator('#history').click();
-  await history(math).locator('.tool-trace').waitFor();
-  assert.deepEqual(await history(math).locator('.tool-trace span').allTextContents(), labels);
+  await history(math).locator('.desk-answer').filter({hasText: replies.get(math)}).waitFor();
+  assert.equal(await history(math).locator('.tool-trace').count(), 0);
   await page.locator('#close-drawer').click();
   for (const prompt of blocked.keys()) {
     await finish(await submit(prompt, calculated.id), 'failed');

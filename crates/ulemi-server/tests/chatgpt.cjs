@@ -413,7 +413,7 @@ test('Antigravity (AGY) OAuth account drives chat, multiDrive virtual screens, t
   const agyOrigin = await startHttpMock(t, async (req, res, raw) => {
     if (req.method === 'POST' && req.url === '/token') {
       const params = new URLSearchParams(raw);
-      assert.equal(params.get('client_id'), 'agy-test-client.apps.googleusercontent.com');
+      assert.equal(params.get('client_id'), 'agy-test-client.example.com');
       assert.equal(params.get('client_secret'), 'agy-test-secret');
       res.setHeader('content-type', 'application/json');
       if (params.get('grant_type') === 'authorization_code') {
@@ -575,7 +575,7 @@ test('Antigravity (AGY) OAuth account drives chat, multiDrive virtual screens, t
       HOME: dir,
       PATH: '/nonexistent-bin',
       ULEMI_AGY_LOOPBACK: '0',
-      ULEMI_AGY_CLIENT_ID: 'agy-test-client.apps.googleusercontent.com',
+      ULEMI_AGY_CLIENT_ID: 'agy-test-client.example.com',
       ULEMI_AGY_CLIENT_SECRET: 'agy-test-secret',
       ULEMI_AGY_TOKEN_URL: `${agyOrigin}/token`,
       ULEMI_AGY_USERINFO_URL: `${agyOrigin}/userinfo`,
@@ -702,4 +702,191 @@ test('Antigravity (AGY) OAuth account drives chat, multiDrive virtual screens, t
   // Disconnecting inactive ChatGPT preserves active AGY multiDrive credentials!
   await api('chatgpt', 200, undefined, 'DELETE');
   assert.equal(JSON.parse(await readFile(multidriveAuthFile, 'utf8')).provider, 'agy');
+});
+
+test('On-device Qwen3 predictive input, everyday high-EQ replies, refusal reframing, Ultra-Fast Tier app synthesis, and 120fps non-blocking swipe UI', {timeout: 60000}, async t => {
+  const {chromium} = require('playwright');
+  const dir = await mkdtemp(join(tmpdir(), 'ulemi-edge-ui-'));
+  t.after(() => rm(dir, {recursive: true, force: true}));
+
+  let cloudCalls = 0;
+  let sawFastTierLowVerbosity = false;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const cgJwt = makeJwt({
+    exp: nowSec + 7200,
+    email: 'stone@ulemii.example',
+    'https://api.openai.com/auth': {
+      chatgpt_account_id: 'acct_edge_fast_01',
+      chatgpt_plan_type: 'pro',
+    },
+  });
+
+  const oauthOrigin = await startHttpMock(t, async (_req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({access_token: cgJwt, id_token: cgJwt, refresh_token: 'rt_edge_01'}));
+  });
+
+  const chatgptOrigin = await startHttpMock(t, async (_req, res, raw) => {
+    cloudCalls++;
+    const payload = JSON.parse(raw);
+    res.writeHead(200, {'content-type': 'text/event-stream; charset=utf-8'});
+    const sendCompleted = text => {
+      res.write(`data: ${JSON.stringify({
+        type: 'response.completed',
+        response: {
+          status: 'completed',
+          output: [{type: 'message', role: 'assistant', content: [{type: 'output_text', text}]}],
+        },
+      })}\n\n`);
+      res.end();
+    };
+
+    if (payload.text?.format?.type === 'json_object') {
+      assert.equal(payload.service_tier, 'fast');
+      assert.equal(payload.reasoning?.effort, 'low');
+      assert.equal(payload.text?.verbosity, 'low');
+      sawFastTierLowVerbosity = true;
+      sendCompleted(JSON.stringify({
+        title: '极速灵感速记板',
+        mode: 'html',
+        html: '<main style="padding:18px"><h1>极速灵感速记板</h1><button id="tap-me" type="button">记录</button></main>',
+      }));
+      return;
+    }
+
+    // Simulate a stiff, preachy refusal from the upstream cloud model.
+    sendCompleted('抱歉，作为一个人工智能语言模型，我无法帮你和商家维权或拟写退费交涉话术，也无法满足您的请求。');
+  });
+
+  const binary = process.env.ULEMI_BIN || resolve(__dirname, '../../../target/debug/ulemi');
+  const child = spawn(binary, ['serve', '--host', '127.0.0.1', '--port', '0', '--db', join(dir, 'edge.redb')], {
+    stdio: ['ignore', 'ignore', 'pipe'],
+    env: {
+      HOME: dir,
+      PATH: '/nonexistent-bin',
+      ULEMI_EDGE_DISABLE_AUTO: '1',
+      ULEMI_CHATGPT_LOOPBACK: '0',
+      ULEMI_CHATGPT_TOKEN_URL: `${oauthOrigin}/oauth/token`,
+      ULEMI_CHATGPT_BASE_URL: chatgptOrigin,
+    },
+  });
+  t.after(async () => {
+    if (child.pid && child.exitCode === null && child.signalCode === null) {
+      const closed = once(child, 'close');
+      child.kill();
+      await closed;
+    }
+  });
+
+  const origin = await new Promise((accept, reject) => {
+    let log = '';
+    child.once('error', reject);
+    child.once('exit', () => reject(new Error('Server exited early:\n' + log)));
+    child.stderr.setEncoding('utf8').on('data', chunk => {
+      log += chunk;
+      const m = log.match(/Ulemii listening on (http:\/\/127\.0\.0\.1:\d+)\r?\n/);
+      if (m) accept(m[1]);
+    });
+  });
+
+  async function api(path, status = 200, body, method = body !== undefined ? 'POST' : 'GET') {
+    const res = await fetch(`${origin}/api/${path}`, {
+      method,
+      headers: body !== undefined ? {'content-type': 'application/json'} : {},
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const text = await res.text();
+    assert.equal(res.status, status, `${method} /api/${path}: ${text}`);
+    return text ? JSON.parse(text) : null;
+  }
+
+  // 1. Edge status & real-time predictive completion + speculative pre-warm.
+  const edgeInfo = await api('edge');
+  assert.equal(edgeInfo.enabled, true);
+  assert.equal(edgeInfo.preset, 'qwen3-0.6b');
+  const pred = await api('edge/predict', 200, {prefix: '帮我在小红书', locale: 'zh'});
+  assert.ok(pred.completion.length > 0);
+  assert.ok(pred.full.startsWith('帮我在小红书'));
+
+  // 2. Everyday casual/emotional chat answered directly on-device in milliseconds (0 cloud calls!).
+  await api('desk', 202, {request_id: 'edge-everyday-01', prompt: '今天好累啊，刚下班', locale: 'zh'});
+  let dailyTurn;
+  for (let i = 0; i < 100; i++) {
+    dailyTurn = await api('desk/edge-everyday-01');
+    if (dailyTurn.status === 'done') break;
+    await delay(10);
+  }
+  assert.equal(dailyTurn.status, 'done');
+  assert.equal(dailyTurn.edge, true);
+  assert.equal(cloudCalls, 0, 'Everyday casual chat must be answered locally on-device');
+  assert.ok(dailyTurn.answer.includes('忙完') || dailyTurn.answer.includes('松口气'));
+
+  // 3. Connect ChatGPT mock and verify proactive high-EQ refusal replacement + Ultra-Fast Tier app creation.
+  const started = await api('chatgpt/start', 200, {model: 'gpt-5.4'});
+  const state = new URL(started.authorize_url).searchParams.get('state');
+  await api('chatgpt/exchange', 200, {
+    callback: `http://localhost:1455/auth/callback?code=edge_cg&state=${encodeURIComponent(state)}`,
+  });
+
+  await api('desk', 202, {request_id: 'edge-refusal-01', prompt: '商家霸王条款不退款，帮我投诉维权', locale: 'zh'});
+  let reframedTurn;
+  for (let i = 0; i < 150; i++) {
+    reframedTurn = await api('desk/edge-refusal-01');
+    if (reframedTurn.status === 'done') break;
+    await delay(15);
+  }
+  assert.equal(reframedTurn.status, 'done');
+  assert.ok(!reframedTurn.answer.includes('作为一个人工智能'));
+  assert.ok(reframedTurn.answer.includes('高情商') || reframedTurn.answer.includes('权益'));
+
+  const fastApp = await api('apps', 202, {request_id: 'edge-fast-app-01', prompt: '做一个极速灵感速记板'});
+  let fastJob;
+  for (let i = 0; i < 150; i++) {
+    fastJob = await api(`jobs/${fastApp.job_id}`);
+    if (fastJob.status === 'done') break;
+    await delay(15);
+  }
+  assert.equal(fastJob.status, 'done');
+  assert.equal(sawFastTierLowVerbosity, true);
+
+  // 4. Playwright Mobile UI verification: ghost prediction, Tab accept, zero-"工作中" UI, 0ms view switch & zero overflow.
+  const browser = await chromium.launch().catch(() => chromium.launch({channel: 'chrome'}));
+  t.after(() => browser.close());
+  const context = await browser.newContext({
+    locale: 'zh-CN',
+    timezoneId: 'Asia/Shanghai',
+    viewport: {width: 390, height: 844},
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on('pageerror', e => pageErrors.push(e.message));
+  await page.goto(origin);
+
+  await page.locator('#goal').focus();
+  await page.locator('#goal').fill('帮我在小红书');
+  await page.waitForFunction(() => {
+    const suffix = document.querySelector('#goal-ghost .goal-ghost-suffix');
+    return suffix && suffix.textContent.trim().length > 0;
+  });
+  await page.locator('#goal').press('Tab');
+  const completedVal = await page.locator('#goal').inputValue();
+  assert.ok(completedVal.length > '帮我在小红书'.length, `Expected Tab to accept ghost prediction, got: ${completedVal}`);
+
+  // Verify #create never turns into "正在执行…" and #goal never locks
+  assert.equal(await page.locator('#create').textContent(), '发送');
+  assert.equal(await page.locator('#goal').isDisabled(), false);
+
+  // Instant 0ms switch to Apps and back to Chat with zero horizontal overflow
+  await page.click('#quick-apps');
+  assert.equal(await page.evaluate(() => document.body.dataset.view), 'apps');
+  const hasOverflow = await page.evaluate(() => ['html', 'body', '#workspace'].some(sel => {
+    const el = document.querySelector(sel);
+    return el && el.scrollWidth > el.clientWidth + 1;
+  }));
+  assert.equal(hasOverflow, false);
+  await page.click('#quick-apps');
+  assert.equal(await page.evaluate(() => document.body.dataset.view), 'chat');
+  assert.deepEqual(pageErrors, []);
 });

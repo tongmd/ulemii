@@ -133,55 +133,61 @@
   </div>
 
   <main id="workspace">
-    <section id="welcome" class="welcome" hidden>
-      <div class="welcome-bear-halo">
-        <img src="/assets/bear.png?v=guardian1" alt="Ulemii">
-      </div>
-      <h1 class="welcome-title">你好，我是 Ulemii</h1>
-      <p class="welcome-intro" data-text="intro">我多想一步，你说了算。</p>
-      <div id="quick" class="quick"></div>
-    </section>
+    <div id="pager-viewport" class="pager-viewport">
+      <div id="pane-chat" class="swipe-pane">
+        <section id="welcome" class="welcome" hidden>
+          <div class="welcome-bear-halo">
+            <img src="/assets/bear.png?v=guardian1" alt="Ulemii">
+          </div>
+          <h1 class="welcome-title">你好，我是 Ulemii</h1>
+          <p class="welcome-intro" data-text="intro">我多想一步，你说了算。</p>
+          <div id="quick" class="quick"></div>
+        </section>
 
-    <section id="desk" hidden>
-      <button id="desk-close" type="button" class="quiet close" aria-label="关闭问答">×</button>
-      <div id="desk-turns" aria-live="polite"></div>
-    </section>
-
-    <div class="hub-bar">
-      <div class="hub-primary-row">
-        <label class="search-wrap">
-          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-            <circle cx="7" cy="7" r="4.8" fill="none" stroke="currentColor" stroke-width="1.5"/>
-            <path d="M10.7 10.7 13.8 13.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-          </svg>
-          <input id="search" type="search" placeholder="搜索应用" aria-label="搜索应用" autocomplete="off">
-        </label>
-        <button type="button" class="primary" id="gallery-create"></button>
+        <section id="desk" hidden>
+          <button id="desk-close" type="button" class="quiet close" aria-label="关闭问答">×</button>
+          <div id="desk-turns" aria-live="polite"></div>
+        </section>
       </div>
-      <div class="hub-meta-row">
-        <div class="hub-head">
-          <h2 class="hub-title" data-text="apps">应用</h2>
-          <span id="count" class="count" aria-live="polite"></span>
+
+      <div id="pane-apps" class="swipe-pane">
+        <div class="hub-bar">
+          <div class="hub-primary-row">
+            <label class="search-wrap">
+              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                <circle cx="7" cy="7" r="4.8" fill="none" stroke="currentColor" stroke-width="1.5"/>
+                <path d="M10.7 10.7 13.8 13.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+              <input id="search" type="search" placeholder="搜索应用" aria-label="搜索应用" autocomplete="off">
+            </label>
+            <button type="button" class="primary" id="gallery-create"></button>
+          </div>
+          <div class="hub-meta-row">
+            <div class="hub-head">
+              <h2 class="hub-title" data-text="apps">应用</h2>
+              <span id="count" class="count" aria-live="polite"></span>
+            </div>
+            <div class="gallery-tools">
+              <select id="gallery-sort"><option value="desk"></option><option value="recent"></option><option value="name"></option></select>
+              <button type="button" class="quiet" id="gallery-batch"></button>
+              <button type="button" class="quiet" id="gallery-archive"></button>
+            </div>
+          </div>
         </div>
-        <div class="gallery-tools">
-          <select id="gallery-sort"><option value="desk"></option><option value="recent"></option><option value="name"></option></select>
-          <button type="button" class="quiet" id="gallery-batch"></button>
-          <button type="button" class="quiet" id="gallery-archive"></button>
+
+        <div id="gallery-selection" class="gallery-selection" hidden>
+          <span id="selected-count" role="status"></span>
+          <button type="button" class="quiet" id="gallery-all"></button>
+          <button type="button" class="primary" id="gallery-apply"></button>
         </div>
+        <div id="cards" class="board" aria-label="桌面应用"></div>
+        <nav id="gallery-pages" class="gallery-pages" hidden>
+          <button type="button" class="quiet" id="gallery-prev"></button>
+          <select id="gallery-page"></select>
+          <button type="button" class="quiet" id="gallery-next"></button>
+        </nav>
       </div>
     </div>
-
-    <div id="gallery-selection" class="gallery-selection" hidden>
-      <span id="selected-count" role="status"></span>
-      <button type="button" class="quiet" id="gallery-all"></button>
-      <button type="button" class="primary" id="gallery-apply"></button>
-    </div>
-    <div id="cards" class="board" aria-label="桌面应用"></div>
-    <nav id="gallery-pages" class="gallery-pages" hidden>
-      <button type="button" class="quiet" id="gallery-prev"></button>
-      <select id="gallery-page"></select>
-      <button type="button" class="quiet" id="gallery-next"></button>
-    </nav>
 
     <section id="stage" class="stage" hidden aria-labelledby="stage-title">
       <header class="stage-head">
@@ -217,13 +223,17 @@
     <div class="composer-bar">
       <button id="collaborate" type="button" class="composer-mode" aria-pressed="false" data-text="collaborate"></button>
     </div>
+    <div id="edge-suggestions" class="edge-suggestions" hidden></div>
     <div class="composer-main">
       <button id="examples" type="button" class="composer-plus" aria-label="示例">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
           <path d="M12 5v14M5 12h14"/>
         </svg>
       </button>
-      <textarea id="goal" rows="1" maxlength="10000" placeholder="给 Ulemii 发消息" aria-label="发消息"></textarea>
+      <div class="goal-wrap">
+        <div id="goal-ghost" class="goal-ghost" aria-hidden="true"><span class="goal-ghost-prefix"></span><span class="goal-ghost-suffix"></span></div>
+        <textarea id="goal" rows="1" maxlength="10000" placeholder="给 Ulemii 发消息" aria-label="发消息"></textarea>
+      </div>
       <button id="dictate" data-dictate type="button" aria-label="语音输入" aria-pressed="false">
         <svg class="ic-mic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="9" y="3.5" width="6" height="10.5" rx="3"/>

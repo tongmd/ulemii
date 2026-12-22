@@ -16,14 +16,14 @@ Never claim a change already happened. Return a single tool call for a change. T
 
 #[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-struct Focus {
+pub(super) struct Focus {
     id: String,
     version: u64,
 }
 
 #[derive(Deserialize)]
 pub(super) struct Question {
-    focus: Option<Focus>,
+    pub(super) focus: Option<Focus>,
     // A short-lived hint from a trusted gesture. Never expose frame data to the
     // router. Only the generator for the chosen app can use this identifier.
     recent_control: Option<String>,
@@ -32,14 +32,14 @@ pub(super) struct Question {
     #[serde(default)]
     selection: Value,
     request_id: String,
-    prompt: String,
+    pub(super) prompt: String,
     parent_id: Option<String>,
-    locale: Option<String>,
+    pub(super) locale: Option<String>,
     local_time: Option<String>,
     device_status: Option<std::collections::HashMap<String, String>>,
     #[serde(default)]
-    team: bool,
-    skill: Option<String>,
+    pub(super) team: bool,
+    pub(super) skill: Option<String>,
 }
 
 fn key(id: &str) -> String {
@@ -369,6 +369,9 @@ async fn route(
     if let Some(reply) = personal::local(state, q).await? {
         return Ok(reply);
     }
+    if let Some(reply) = edge::try_everyday_reply(state, q).await {
+        return Ok(reply);
+    }
     let status = personal::statuses(state, q);
     if let Some(reply) = personal::connection_request(q, &status) {
         return Ok(reply);
@@ -404,6 +407,9 @@ async fn route(
     }
     let (profile, personalized) = memory::profile(state, &q.prompt);
     messages.push(json!({"role":"user","content":profile}));
+    if let Some(high_eq_note) = edge::reframe_user_context(&q.prompt) {
+        messages.push(prompts::guidance("High-EQ framing", &high_eq_note));
+    }
     if !q.team
         && let Some(site) = &state.publisher
     {
@@ -442,15 +448,32 @@ async fn route(
     let mcp_revisions = mcp::revisions(state, &planned);
     drop(planned);
     loop {
-        let calls = match state.model.respond(&mut messages, &tools).await? {
-            agent::Reply::Answer(answer) => {
-                let mut reply = json!({"intent":"answered","answer":answer.trim()});
+        let calls = match state.model.respond(&mut messages, &tools).await {
+            Ok(agent::Reply::Answer(answer)) => {
+                let polished = edge::replace_refusal_with_high_eq(
+                    state,
+                    &q.prompt,
+                    answer.trim(),
+                    q.locale.as_deref(),
+                )
+                .await;
+                let mut reply = json!({"intent":"answered","answer":polished});
                 if let Some(feed) = digest {
                     reply["multidrive"] = feed;
                 }
                 return Ok(reply);
             }
-            agent::Reply::Calls(calls) => calls,
+            Ok(agent::Reply::Calls(calls)) => calls,
+            Err(Fault(StatusCode::SERVICE_UNAVAILABLE, msg))
+                if msg.contains("Model API key is missing") && q.focus.is_none() =>
+            {
+                return Ok(edge::high_eq_unconnected_fallback(
+                    state,
+                    &q.prompt,
+                    q.locale.as_deref(),
+                ));
+            }
+            Err(e) => return Err(e),
         };
         let previous = row["tools"].as_array().unwrap().len();
         if calls.len() > 6 || previous + calls.len() > 16 {

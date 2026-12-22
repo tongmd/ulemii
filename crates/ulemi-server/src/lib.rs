@@ -16,8 +16,13 @@ pub async fn spawn_embedded(
         std::fs::create_dir_all(parent)?;
     }
     let store = Store::open(&db, 512)?;
+    let edge_dir = db
+        .parent()
+        .map(|p| p.join("edge"))
+        .unwrap_or_else(|| PathBuf::from("edge"));
     let state = api::State::new(store, Some(token))
         .with_embedded_multidrive(multidrive_url, multidrive_auth_file)
+        .with_edge_dir(edge_dir)
         .provider_storage(db.with_added_extension("key"))?;
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
     let port = listener.local_addr()?.port();

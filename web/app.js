@@ -656,7 +656,16 @@ function language() {
   controls();
   renderGallery();
 }
-const composerBusy = () => !current && (generating.has(undefined) || location.hash.startsWith('#app/'));
+const composerBusy = () => false;
+function breathingNode(caption = '') {
+  const wrap = document.createDocumentFragment();
+  const dots = element('span', 'breath-dots');
+  dots.setAttribute('aria-hidden', 'true');
+  dots.append(element('i'), element('i'), element('i'));
+  wrap.append(dots);
+  if (caption) wrap.append(element('span', 'breath-caption', caption));
+  return wrap;
+}
 function controls() {
   const opened = !!current;
   deskModes(opened);
@@ -666,15 +675,13 @@ function controls() {
   $('#mode').setAttribute('aria-pressed',String(revision));
   $('#mode').title = t(revision ? 'agent' : 'revise');
   composerHint();
-  const busy = composerBusy();
-  if(busy && dictation?.mic===$('#dictate'))cancelDictation();
-  $('#dictate').disabled=busy;
-  $('#create').disabled = busy || !!dictation || !goal.value.trim();
-  $('#create').textContent = t(busy ? 'working' : 'send');
+  $('#dictate').disabled = false;
+  $('#create').disabled = !!dictation || !goal.value.trim();
+  $('#create').textContent = t('send');
   $('#minimize').title=t('minimize');
   $('#minimize').setAttribute('aria-label',t('minimize'));
-  for (const node of document.querySelectorAll('#goal, #examples, #mode, #gallery-create, .starter')) node.disabled = busy;
-  $('#manage').disabled = busy || generating.has(current?.id);
+  for (const node of document.querySelectorAll('#goal, #examples, #mode, #gallery-create, .starter')) node.disabled = false;
+  $('#manage').disabled = generating.has(current?.id);
 }
 const flag = (id, key, value) => api('/api/apps/' + id + '/layout/' + key,'PUT',value);
 let gallerySequence = 0, building, galleryLoad;
@@ -771,7 +778,15 @@ async function readApp(id,previous,reopening) {
     catch (error) { if (attempt || error.status!==409) throw error; }
   }
 }
+let activeRoutePromise = null;
+window.activeRoutePromise = () => activeRoutePromise;
 async function route(loaded) {
+  const task = routeInner(loaded);
+  activeRoutePromise = task;
+  try { return await task; }
+  finally { if (activeRoutePromise === task) activeRoutePromise = null; }
+}
+async function routeInner(loaded) {
   cancelDictation();
   const seq = ++loadSequence;
   menu(false);
@@ -788,35 +803,75 @@ async function route(loaded) {
     homeDraft=goal.value;
     if (id) returnView=deskView;
   }
-  if (!id) deskView=location.hash==='#apps'?'apps':'chat';
-  if (current) {
+  if (!id) {
+    const nextView = location.hash==='#apps'?'apps':'chat';
+    if (deskView !== nextView && !current) startPaneGlide();
+    deskView = nextView;
+  }
+  if (current && current.id !== id) {
+    delete current.lastControl;
+    current.draft = goal.value;
+    current.revision = revision;
+    current.view.hidden = true;
+  } else if (current && !id) {
     delete current.lastControl;
     current.draft = goal.value;
     current.revision = revision;
     current.view.hidden = true;
   }
   if (!id || current?.id !== id) expand(false);
-  current = undefined;
-  revision = false;
-  goal.value = '';
-  goal.style.height = '';
-  controls();
-  renderGallery();
   if (!id) {
-    goal.value=homeDraft;
+    current = undefined;
+    revision = false;
+    goal.value = homeDraft;
+    goal.style.height = '';
+    controls();
     goal.oninput();
+    renderGallery();
     return refreshGallery();
   }
   const previous = views.get(id);
+  // Optimistic 0ms app restore when already cached in memory
+  if (previous && !loaded) {
+    current = previous;
+    current.view.hidden = false;
+    document.title = previous.spec.title;
+    $('#stage-title').textContent = previous.spec.title;
+    $('#stage-icon').replaceChildren(appIcon(previous));
+    revision = !!previous.revision;
+    goal.value = previous.draft;
+    controls();
+    goal.oninput();
+    showProgress();
+  } else if (!loaded) {
+    const known = apps.find(a => a.id === id);
+    if (known) {
+      document.body.classList.add('in-app');
+      $('#stage').hidden = false;
+      $('#stage-title').textContent = known.title;
+      $('#stage-icon').replaceChildren(appIcon(known));
+    } else {
+      current = undefined;
+      revision = false;
+      goal.value = '';
+      goal.style.height = '';
+      controls();
+      renderGallery();
+    }
+  }
   let app,stored;
   try {
     ({app,stored}=loaded || await readApp(id,previous,reopening));
   } catch (error) {
     if (seq!==loadSequence) return;
+    if (previous) previous.view.hidden = true;
+    current = undefined;
+    revision = false;
     history.replaceState(null,'',deskView==='apps' ? '/#apps' : '/');
     goal.value=homeDraft;
     controls();
     goal.oninput();
+    renderGallery();
     notice(error.status===404
       ? bilingual('此应用已移除。请从工作区重新选择。','This app was removed. Choose another in your workspace.')
       : error.message);
@@ -839,7 +894,7 @@ async function route(loaded) {
   $('#stage-title').textContent = current.spec.title;
   $('#stage-icon').replaceChildren(appIcon(current));
   revision = !!current.revision;
-  goal.value = current.draft;
+  if (goal.value !== current.draft && (!previous || reopening)) goal.value = current.draft;
   controls();
   goal.oninput();
   showProgress();
@@ -886,7 +941,8 @@ function generationError(job) {
 }
 async function listen(id,progress=notice) {
   if (android) {
-    let retries = 0;
+    let retries = 0, step = 0;
+    const pollSteps = [28, 55, 95, 160, 260, 420];
     for (;;) {
       let job;
       try {
@@ -901,7 +957,8 @@ async function listen(id,progress=notice) {
       if (job.status === 'done') return job;
       if (['failed','interrupted'].includes(job.status)) throw generationError(job);
       if (['repairing','validating'].includes(job.status)) progress(t(job.status));
-      await new Promise(resolve => setTimeout(resolve,900));
+      const waitMs = pollSteps[Math.min(step++, pollSteps.length - 1)];
+      await new Promise(resolve => setTimeout(resolve, waitMs));
     }
   }
   return new Promise((resolve,reject) => {
@@ -922,11 +979,12 @@ async function listen(id,progress=notice) {
 }
 const requestId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8,'0')).join('');
 async function run(id,action) {
-  if (generating.has(id)) throw new Error(t('working'));
-  generating.add(id);
+  const token = id ?? Symbol('app-build');
+  if (id !== undefined && generating.has(id)) return;
+  generating.add(token);
   controls();
-  try { await flush(id); return await action(); }
-  finally { generating.delete(id); controls(); void sendNext(); }
+  try { if (id !== undefined) await flush(id); return await action(); }
+  finally { generating.delete(token); controls(); void sendNext(); }
 }
 function updateNotice(unchanged) {
   notice(unchanged ? tr('检查通过，应用没有改动。','Checks passed. No changes made.')
@@ -1102,7 +1160,10 @@ function showAnswer(turn,row) {
 function addTurn(id,prompt,owner) {
   const turn = element('article','desk-turn');
   turn.dataset.id = id;
-  turn.append(element('p','desk-question',prompt),element('div','desk-pending',t('thinking')));
+  const pendingNode = element('div','desk-pending');
+  pendingNode.setAttribute('aria-label', bilingual('正在回应', 'Responding'));
+  pendingNode.append(breathingNode());
+  turn.append(element('p','desk-question',prompt),pendingNode);
   if (owner) {
     owner.chat=turn;
     showProgress();
@@ -1191,9 +1252,12 @@ async function askDesk(prompt,restore,owner,retry) {
     body=null;
     turn.firstChild.textContent = row.prompt;
     async function settled(receipt) {
+      const pollDelays = [18, 32, 55, 95, 160, 260, 420];
+      let step = 0;
       while (receipt.status === 'running' && attached()) {
         if (receipt.children) liveChildren(pending,receipt.children);
-        await new Promise(resolve => setTimeout(resolve,650));
+        const waitMs = pollDelays[Math.min(step++, pollDelays.length - 1)];
+        await new Promise(resolve => setTimeout(resolve, waitMs));
         receipt = await poll();
       }
       return receipt;
@@ -1214,7 +1278,7 @@ async function askDesk(prompt,restore,owner,retry) {
       }
       if (!visible()) return;
       pending.className = 'desk-pending';
-      pending.textContent = t('working');
+      pending.replaceChildren(breathingNode());
       row = await settled(await api('/api/desk/' + encodeURIComponent(id) + '/confirm','POST',confirmed));
       void taskSnapshot();
     }
@@ -1250,8 +1314,8 @@ async function askDesk(prompt,restore,owner,retry) {
       return;
     }
     if (row.job_id) {
-      pending.textContent = row.repair ? t('repairing') : t('generating');
-      const job=await listen(row.job_id, label=>{pending.textContent=label;});
+      pending.replaceChildren(breathingNode(row.repair ? t('repairing') : t('generating')));
+      const job=await listen(row.job_id, label=>{pending.replaceChildren(breathingNode(label));});
       if (job.unchanged) {
         if (owner===current && owner) { drop();updateNotice(true); }
         else {
@@ -2528,10 +2592,335 @@ async function sendNext() {
     offerUpdate(app);
   }
 }
+let edgeGhostFull = '', edgeGhostSuffix = '', edgePredictTimer = null, edgePredictAbort = null;
+function clearEdgeGhost() {
+  edgeGhostFull = '';
+  edgeGhostSuffix = '';
+  const prefixEl = $('#goal-ghost .goal-ghost-prefix');
+  const suffixEl = $('#goal-ghost .goal-ghost-suffix');
+  if (prefixEl) prefixEl.textContent = '';
+  if (suffixEl) suffixEl.textContent = '';
+}
+function paintEdgeGhost() {
+  const prefixEl = $('#goal-ghost .goal-ghost-prefix');
+  const suffixEl = $('#goal-ghost .goal-ghost-suffix');
+  if (!prefixEl || !suffixEl) return;
+  const val = goal.value;
+  const atEnd = document.activeElement === goal
+    ? (goal.selectionStart === val.length && goal.selectionEnd === val.length)
+    : true;
+  if (!val || !edgeGhostSuffix || val.includes('\n') || !atEnd || goal.scrollHeight > 46) {
+    prefixEl.textContent = '';
+    suffixEl.textContent = '';
+    return;
+  }
+  prefixEl.textContent = val;
+  suffixEl.textContent = edgeGhostSuffix;
+}
+function acceptEdgeCompletion(fullText, autoSubmit = false) {
+  if (!fullText) return false;
+  goal.value = fullText;
+  clearEdgeGhost();
+  goal.oninput();
+  goal.focus({preventScroll: true});
+  goal.setSelectionRange(goal.value.length, goal.value.length);
+  if (autoSubmit) $('#composer').requestSubmit();
+  return true;
+}
+function renderEdgeSuggestions(res) {
+  const bar = $('#edge-suggestions');
+  if (!bar) return;
+  const val = goal.value;
+  if (res.prefix !== val) return;
+  edgeGhostSuffix = res.completion || '';
+  edgeGhostFull = res.completion ? (res.full || (val + res.completion)) : '';
+  paintEdgeGhost();
+
+  bar.replaceChildren();
+  const focused = document.activeElement === goal;
+  if (!focused && !val.trim()) {
+    bar.hidden = true;
+    return;
+  }
+  if (edgeGhostFull && edgeGhostSuffix && val.trim()) {
+    const pill = button('', 'edge-chip is-completion', () => acceptEdgeCompletion(edgeGhostFull, false));
+    pill.append(
+      element('span', '', edgeGhostFull),
+      element('span', 'edge-chip-kbd', 'Tab')
+    );
+    pill.title = bilingual('轻点或按 Tab 补全', 'Tap or press Tab to complete');
+    bar.append(pill);
+  }
+  const list = Array.isArray(res.suggestions) ? res.suggestions : [];
+  const limit = val.trim() ? 2 : 3;
+  let shown = 0;
+  for (const text of list) {
+    if (!text || text === edgeGhostFull || text === val.trim()) continue;
+    if (val.trim() && !text.toLowerCase().includes(val.trim().toLowerCase()) && edgeGhostFull) continue;
+    const chip = button(text, 'edge-chip', () => acceptEdgeCompletion(text, !val.trim()));
+    bar.append(chip);
+    if (++shown >= limit) break;
+  }
+  bar.hidden = !bar.childElementCount;
+}
+function scheduleEdgePredict() {
+  const val = goal.value;
+  // 0.0ms local continuation slice if user just typed the next characters of the active prediction
+  if (edgeGhostFull && val && edgeGhostFull.startsWith(val) && edgeGhostFull.length > val.length) {
+    edgeGhostSuffix = edgeGhostFull.slice(val.length);
+    paintEdgeGhost();
+  } else {
+    clearEdgeGhost();
+  }
+  clearTimeout(edgePredictTimer);
+  edgePredictAbort?.abort();
+  if (!val && document.activeElement !== goal) {
+    const bar = $('#edge-suggestions');
+    if (bar) { bar.replaceChildren(); bar.hidden = true; }
+    return;
+  }
+  edgePredictTimer = setTimeout(async () => {
+    const controller = new AbortController();
+    edgePredictAbort = controller;
+    const recentQuestion = turns.lastElementChild?.querySelector('.desk-question')?.textContent || '';
+    try {
+      const resp = await (mobileRequest
+        ? mobileRequest('/api/edge/predict', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+              prefix: val,
+              app_title: current?.spec?.title || null,
+              recent_prompt: recentQuestion || null,
+              locale
+            })
+          })
+        : fetch('/api/edge/predict', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+              prefix: val,
+              app_title: current?.spec?.title || null,
+              recent_prompt: recentQuestion || null,
+              locale
+            }),
+            signal: controller.signal
+          }));
+      if (!resp.ok || controller.signal.aborted) return;
+      const data = await resp.json();
+      if (!controller.signal.aborted) renderEdgeSuggestions(data);
+    } catch { /* ignore aborted keystroke predictions */ }
+  }, val ? 38 : 15);
+}
+
+let glideTimer = null;
+function startPaneGlide() {
+  clearTimeout(glideTimer);
+  document.body.classList.add('is-gliding');
+  glideTimer = setTimeout(() => {
+    document.body.classList.remove('is-gliding');
+  }, 260);
+}
+window.startPaneGlide = startPaneGlide;
+
+function initSmoothGestures() {
+  const viewport = $('#pager-viewport');
+  const paneChat = $('#pane-chat');
+  const paneApps = $('#pane-apps');
+  const stage = $('#stage');
+  const composerEl = $('#composer');
+  if (!viewport || !paneChat || !paneApps || !stage) return;
+
+  let gesture = null;
+  const ignoreSwipeTarget = target => !!target?.closest(
+    'input, textarea, select, [contenteditable], .edge-suggestions, .mini-tabs, table, pre, code, [draggable="true"], dialog'
+  );
+
+  // 1) 120fps 1:1 finger-tracking horizontal swipe between Chat <-> Apps
+  viewport.addEventListener('touchstart', event => {
+    if (current || event.touches.length !== 1 || $('#drawer').open || document.body.classList.contains('menu-open')) return;
+    if (ignoreSwipeTarget(event.target)) return;
+    const touch = event.touches[0];
+    const nowTs = performance.now();
+    gesture = {
+      kind: 'pager',
+      startX: touch.clientX,
+      startY: touch.clientY,
+      lastX: touch.clientX,
+      lastTs: nowTs,
+      vx: 0,
+      locked: null,
+      baseView: deskView === 'apps' ? 1 : 0,
+      width: Math.max(280, viewport.clientWidth)
+    };
+  }, {passive: true});
+
+  viewport.addEventListener('touchmove', event => {
+    if (!gesture || gesture.kind !== 'pager' || event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    const dx = touch.clientX - gesture.startX;
+    const dy = touch.clientY - gesture.startY;
+    if (!gesture.locked) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      gesture.locked = Math.abs(dx) > Math.abs(dy) * 1.15 ? 'x' : 'y';
+      if (gesture.locked === 'x') {
+        clearTimeout(glideTimer);
+        document.body.classList.remove('is-gliding');
+        document.body.classList.add('is-swiping');
+      }
+    }
+    if (gesture.locked !== 'x') return;
+    if (event.cancelable) event.preventDefault();
+
+    const nowTs = performance.now();
+    const dt = Math.max(1, nowTs - gesture.lastTs);
+    const instVx = (touch.clientX - gesture.lastX) / dt;
+    gesture.vx = gesture.vx * 0.35 + instVx * 0.65;
+    gesture.lastX = touch.clientX;
+    gesture.lastTs = nowTs;
+
+    // Normalized progress p in [0, 1] with rubber-band resistance past outer edges
+    let p = gesture.baseView - dx / gesture.width;
+    if (p < 0) p = p * 0.24;
+    else if (p > 1) p = 1 + (p - 1) * 0.24;
+
+    const chatPct = -p * 100;
+    const appsPct = (1 - p) * 100;
+    paneChat.style.transform = `translate3d(${chatPct}%, 0, 0)`;
+    paneApps.style.transform = `translate3d(${appsPct}%, 0, 0)`;
+    paneChat.style.opacity = String(Math.max(0.92, 1 - Math.max(0, p) * 0.06));
+    paneApps.style.opacity = String(Math.max(0.92, 1 - Math.max(0, 1 - p) * 0.06));
+    if (composerEl) {
+      const clamped = Math.min(1, Math.max(0, p));
+      composerEl.style.visibility = 'visible';
+      composerEl.style.transform = `translate3d(0, ${clamped * 108}%, 0)`;
+      composerEl.style.opacity = String(1 - clamped);
+    }
+  }, {passive: false});
+
+  const finishPagerSwipe = () => {
+    if (!gesture || gesture.kind !== 'pager') return;
+    const g = gesture;
+    gesture = null;
+    if (g.locked !== 'x') return;
+
+    const dx = g.lastX - g.startX;
+    const frac = dx / g.width;
+    let nextIndex = g.baseView;
+    if (g.baseView === 0 && (frac < -0.22 || (frac < -0.05 && g.vx < -0.32))) nextIndex = 1;
+    else if (g.baseView === 1 && (frac > 0.22 || (frac > 0.05 && g.vx > 0.32))) nextIndex = 0;
+
+    const nextView = nextIndex === 1 ? 'apps' : 'chat';
+    document.body.classList.remove('is-swiping');
+    paneChat.style.transform = '';
+    paneApps.style.transform = '';
+    paneChat.style.opacity = '';
+    paneApps.style.opacity = '';
+    if (composerEl) {
+      composerEl.style.transform = '';
+      composerEl.style.opacity = '';
+      composerEl.style.visibility = '';
+    }
+    startPaneGlide();
+    if (nextView !== deskView) showHome(nextView);
+  };
+  viewport.addEventListener('touchend', finishPagerSwipe, {passive: true});
+  viewport.addEventListener('touchcancel', finishPagerSwipe, {passive: true});
+
+  // 2) Left-edge / header swipe-back from an open mini-app (#stage)
+  stage.addEventListener('touchstart', event => {
+    if (!current || event.touches.length !== 1 || $('#drawer').open) return;
+    const touch = event.touches[0];
+    const inHeader = !!event.target?.closest('.stage-head') && !event.target?.closest('button');
+    if (touch.clientX > 34 && !inHeader) return;
+    const nowTs = performance.now();
+    gesture = {
+      kind: 'stage',
+      startX: touch.clientX,
+      startY: touch.clientY,
+      lastX: touch.clientX,
+      lastTs: nowTs,
+      vx: 0,
+      locked: null,
+      width: Math.max(280, window.innerWidth)
+    };
+  }, {passive: true});
+
+  stage.addEventListener('touchmove', event => {
+    if (!gesture || gesture.kind !== 'stage' || event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    const dx = touch.clientX - gesture.startX;
+    const dy = touch.clientY - gesture.startY;
+    if (!gesture.locked) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      gesture.locked = dx > 6 && Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
+      if (gesture.locked === 'x') {
+        document.body.classList.add('is-swiping', 'is-stage-swiping');
+      }
+    }
+    if (gesture.locked !== 'x') return;
+    if (event.cancelable) event.preventDefault();
+
+    const nowTs = performance.now();
+    const dt = Math.max(1, nowTs - gesture.lastTs);
+    gesture.vx = gesture.vx * 0.35 + ((touch.clientX - gesture.lastX) / dt) * 0.65;
+    gesture.lastX = touch.clientX;
+    gesture.lastTs = nowTs;
+
+    const offset = Math.max(0, dx);
+    const ratio = Math.min(1, offset / gesture.width);
+    stage.style.transform = `translate3d(${offset}px, 0, 0)`;
+    stage.style.boxShadow = '-14px 0 34px rgba(31, 36, 31, 0.10)';
+    viewport.style.transform = `translate3d(${(-18 * (1 - ratio)).toFixed(1)}px, 0, 0)`;
+  }, {passive: false});
+
+  const finishStageSwipe = () => {
+    if (!gesture || gesture.kind !== 'stage') return;
+    const g = gesture;
+    gesture = null;
+    if (g.locked !== 'x') return;
+
+    const dx = Math.max(0, g.lastX - g.startX);
+    const dismiss = dx > g.width * 0.26 || (dx > 28 && g.vx > 0.34);
+    document.body.classList.remove('is-swiping');
+    stage.style.transition = 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)';
+    viewport.style.transition = 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)';
+    if (dismiss) {
+      stage.style.transform = `translate3d(${g.width}px, 0, 0)`;
+      viewport.style.transform = 'translate3d(0, 0, 0)';
+      setTimeout(() => {
+        stage.style.transition = '';
+        stage.style.transform = '';
+        stage.style.boxShadow = '';
+        viewport.style.transition = '';
+        viewport.style.transform = '';
+        document.body.classList.remove('is-stage-swiping');
+        backFromApp();
+      }, 185);
+    } else {
+      stage.style.transform = 'translate3d(0, 0, 0)';
+      viewport.style.transform = 'translate3d(0, 0, 0)';
+      setTimeout(() => {
+        stage.style.transition = '';
+        stage.style.transform = '';
+        stage.style.boxShadow = '';
+        viewport.style.transition = '';
+        viewport.style.transform = '';
+        document.body.classList.remove('is-stage-swiping');
+      }, 190);
+    }
+  };
+  stage.addEventListener('touchend', finishStageSwipe, {passive: true});
+  stage.addEventListener('touchcancel', finishStageSwipe, {passive: true});
+}
+
 $('#composer').addEventListener('submit',safe(async event => {
   event.preventDefault();
   const prompt = goal.value.trim();
-  if (dictation || composerBusy() || !prompt) return;
+  if (dictation || !prompt) return;
+  clearEdgeGhost();
+  const bar = $('#edge-suggestions');
+  if (bar) { bar.replaceChildren(); bar.hidden = true; }
   if (current) {
     const day=revision ? undefined : plannerApi.chatDay(current,prompt);
     current.outbox.items.push({prompt,revision,day});
@@ -2550,11 +2939,38 @@ $('#composer').addEventListener('submit',safe(async event => {
 }));
 goal.oninput = () => {
   showTaskBrief();
-  $('#create').disabled = !!dictation || composerBusy() || !goal.value.trim();
+  $('#create').disabled = !!dictation || !goal.value.trim();
   goal.style.height = 'auto';
   goal.style.height = goal.scrollHeight + 'px';
+  scheduleEdgePredict();
 };
+goal.addEventListener('focus', () => {
+  paintEdgeGhost();
+  scheduleEdgePredict();
+});
+goal.addEventListener('blur', () => {
+  clearEdgeGhost();
+  setTimeout(() => {
+    if (document.activeElement !== goal && !document.activeElement?.closest('#edge-suggestions')) {
+      const bar = $('#edge-suggestions');
+      if (bar) bar.hidden = true;
+    }
+  }, 160);
+});
+goal.addEventListener('keyup', paintEdgeGhost);
+goal.addEventListener('click', paintEdgeGhost);
 goal.onkeydown = event => {
+  if (event.key === 'Tab' && edgeGhostFull && edgeGhostSuffix && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    acceptEdgeCompletion(edgeGhostFull, false);
+    return;
+  }
+  if (event.key === 'ArrowRight' && edgeGhostFull && edgeGhostSuffix && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && !event.isComposing &&
+      goal.selectionStart === goal.value.length && goal.selectionEnd === goal.value.length) {
+    event.preventDefault();
+    acceptEdgeCompletion(edgeGhostFull, false);
+    return;
+  }
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
     $('#composer').requestSubmit();
@@ -2709,6 +3125,7 @@ window.addEventListener('hashchange',safe(()=>route()));
 initStudio();
 initPersonal();
 initGallery();
+initSmoothGestures();
 startLauncher();
 followRuns();
 language();

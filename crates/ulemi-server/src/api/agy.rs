@@ -42,6 +42,7 @@ const SKIP_THOUGHT_SIGNATURE: &str = "skip_thought_signature_validator";
 
 pub(super) const STORAGE_KEY: &str = "agy/local";
 pub(super) const DEFAULT_MODEL: &str = "gemini-3.1-pro-high";
+pub(super) const ULTRA_FAST_MODEL: &str = "gemini-3-flash";
 const PRESET_MODELS: &[&str] = &[
     "gemini-3.1-pro-high",
     "gemini-3-flash",
@@ -1409,13 +1410,32 @@ async fn send_agy_request(
     raw_items: &[Value],
     tools: &[Value],
     json_output: bool,
+    ultra_fast: bool,
 ) -> Api<Value> {
     let binding = model
         .agy
         .as_ref()
         .ok_or_else(|| upstream("Antigravity binding unavailable"))?;
     let creds = fresh_credentials(binding).await?;
-    let (system_prompt, contents) = build_agy_contents(&model.name, raw_items, json_output);
+    let endpoints = inference_endpoints();
+    let is_loopback = endpoints
+        .first()
+        .is_some_and(|u| u.contains("://127.0.0.1") || u.contains("://localhost"));
+    let target_model = if ultra_fast {
+        std::env::var("ULEMI_FAST_MODEL")
+            .ok()
+            .filter(|s| valid_model_slug(s))
+            .unwrap_or_else(|| {
+                if is_loopback {
+                    model.name.clone()
+                } else {
+                    ULTRA_FAST_MODEL.into()
+                }
+            })
+    } else {
+        model.name.clone()
+    };
+    let (system_prompt, contents) = build_agy_contents(&target_model, raw_items, json_output);
 
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1429,8 +1449,11 @@ async fn send_agy_request(
     let mut gen_cfg = json!({
         "maxOutputTokens": if json_output { 16_384 } else { 8_192 }
     });
-    if json_output && !model.name.starts_with("claude-") {
+    if json_output && !target_model.starts_with("claude-") {
         gen_cfg["responseMimeType"] = json!("application/json");
+    }
+    if ultra_fast && !target_model.starts_with("claude-") {
+        gen_cfg["thinkingConfig"] = json!({"thinkingBudget": 0});
     }
     let mut req_inner = json!({
         "systemInstruction": {
@@ -1444,12 +1467,12 @@ async fn send_agy_request(
         "contents": contents,
         "generationConfig": gen_cfg,
     });
-    if let Some(tool_decls) = build_agy_tools(&model.name, tools) {
+    if let Some(tool_decls) = build_agy_tools(&target_model, tools) {
         req_inner["tools"] = tool_decls;
     }
     let payload = json!({
         "project": project,
-        "model": model.name,
+        "model": target_model,
         "requestType": "agent",
         "userAgent": "antigravity",
         "requestId": format!("agent-{ts}-{}", &new_id()[..8]),
@@ -1457,7 +1480,6 @@ async fn send_agy_request(
     });
 
     let timeout_secs = if json_output { 270 } else { 120 };
-    let endpoints = inference_endpoints();
     let mut last_err = None;
     for (idx, endpoint) in endpoints.iter().enumerate() {
         let url = format!("{endpoint}/v1internal:streamGenerateContent?alt=sse");
@@ -1468,7 +1490,7 @@ async fn send_agy_request(
             .header(header::ACCEPT, "text/event-stream")
             .header(header::CONTENT_TYPE, "application/json")
             .timeout(Duration::from_secs(timeout_secs));
-        if model.name.starts_with("claude-") {
+        if target_model.starts_with("claude-") {
             req = req.header("anthropic-beta", "interleaved-thinking-2025-05-14");
         }
         match req.json(&payload).send().await {
@@ -1634,12 +1656,26 @@ pub(super) async fn respond(
     input: &mut Vec<Value>,
     tools: &[Value],
 ) -> Api<agent::Reply> {
-    let response = send_agy_request(model, input, tools, false).await?;
+    let response = send_agy_request(model, input, tools, false, false).await?;
     agent::parse_responses_output(response, input)
 }
 
 pub(super) async fn chat(model: &Model, messages: &[Value], json_output: bool) -> Api<Value> {
-    let response = send_agy_request(model, messages, &[], json_output).await?;
+    let response = send_agy_request(model, messages, &[], json_output, false).await?;
+    match agent::parse_responses_output(response, &mut Vec::new())? {
+        agent::Reply::Answer(text) => Ok(json!({"role": "assistant", "content": text})),
+        agent::Reply::Calls(_) => Err(upstream("Unexpected tool call")),
+    }
+}
+
+pub(super) async fn chat_fast(model: &Model, messages: &[Value], json_output: bool) -> Api<Value> {
+    let response = match send_agy_request(model, messages, &[], json_output, true).await {
+        Ok(resp) => resp,
+        Err(_) if model.name != ULTRA_FAST_MODEL => {
+            send_agy_request(model, messages, &[], json_output, false).await?
+        }
+        Err(e) => return Err(e),
+    };
     match agent::parse_responses_output(response, &mut Vec::new())? {
         agent::Reply::Answer(text) => Ok(json!({"role": "assistant", "content": text})),
         agent::Reply::Calls(_) => Err(upstream("Unexpected tool call")),

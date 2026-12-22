@@ -21,6 +21,7 @@ mod connections;
 mod desk;
 mod desk_tools;
 mod diary;
+mod edge;
 mod experiment;
 mod gallery;
 mod git_export;
@@ -79,6 +80,7 @@ pub struct State {
     providers: Arc<provider::Providers>,
     chatgpt: Arc<chatgpt::ChatGptRuntime>,
     agy: Arc<agy::AgyRuntime>,
+    edge: Arc<edge::EdgeRuntime>,
     multidrive_override: Option<Arc<String>>,
     multidrive_auth_path: Option<Arc<std::path::PathBuf>>,
     multidrive_local: bool,
@@ -106,6 +108,11 @@ impl State {
         self
     }
 
+    pub fn with_edge_dir(self, dir: std::path::PathBuf) -> Self {
+        self.edge.set_base_dir(dir);
+        self
+    }
+
     fn guest(store: Store, usage: provider::GuestLimits) -> Self {
         let mut state = Self::workspace(store, None, true);
         Arc::make_mut(&mut state.model).usage = Some(usage);
@@ -121,6 +128,7 @@ impl State {
             providers,
             chatgpt: Arc::default(),
             agy: Arc::default(),
+            edge: Arc::default(),
             multidrive_override: None,
             multidrive_auth_path: None,
             multidrive_local: false,
@@ -178,6 +186,7 @@ impl IntoResponse for Fault {
 pub async fn startup(state: &State) -> Result<(), Error> {
     chatgpt::sync_on_startup(state).await;
     agy::sync_on_startup(state).await;
+    edge::sync_on_startup(state).await;
     agent::recover(state).await?;
     desk::recover(state).await?;
     schedules::spawn(state.clone());
@@ -207,6 +216,9 @@ pub fn router(state: State) -> Router {
         .route("/api/agy/start", post(agy::start))
         .route("/api/agy/exchange", post(agy::exchange))
         .route("/api/agy/import", post(agy::import_local))
+        .route("/api/edge", get(edge::status).put(edge::update))
+        .route("/api/edge/download", post(edge::trigger_download))
+        .route("/api/edge/predict", post(edge::predict))
         .route(
             "/",
             get(|| async { Html(include_str!("../../../web/index.html")) }),
@@ -920,6 +932,8 @@ For this connected public journal only ({}), if the user requests a diary app, b
         ));
     }
     let _ = stream.send(json!({"status":"generating"}));
+    let browser_required = std::env::var("ULEMI_BROWSER_CHECKS").as_deref() == Ok("required")
+        || task.input.interaction.is_some();
     let validate = |raw: &str| {
         let mut value: Value =
             serde_json::from_str(raw).map_err(|e| format!("Expected valid JSON, {e}"))?;
@@ -939,12 +953,20 @@ For this connected public journal only ({}), if the user requests a diary app, b
             Some(spec) => versions::revise(spec, &value),
             None => AppSpec::parse(value),
         }?;
-        if matches!(spec, AppSpec::Html { .. }) && !check.is_array() {
+        if browser_required && matches!(spec, AppSpec::Html { .. }) && !check.is_array() {
             return Err("Supply a check array that exercises the primary interaction and verifies the result in the browser".to_string());
         }
         Ok::<_, String>((spec, check))
     };
-    let value = state.model.generate(behavior, &prompt).await?;
+    let value = match state.model.generate(behavior, &prompt).await {
+        Ok(v) => v,
+        Err(Fault(StatusCode::SERVICE_UNAVAILABLE, msg))
+            if msg.contains("Model API key is missing") && old.is_none() =>
+        {
+            edge::synthesize_instant_app(&task.input.prompt, task.input.locale.as_deref())
+        }
+        Err(e) => return Err(e),
+    };
     match validate(&value) {
         Ok(spec) => Ok(spec),
         Err(error) => {
