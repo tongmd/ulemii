@@ -82,7 +82,8 @@ final class Transport {
         if (path == null) return 30000;
         if (path.endsWith("/events")) return 60000;
         if (path.startsWith("/api/desk") || path.startsWith("/api/apps")
-                || path.startsWith("/api/chatgpt") || path.startsWith("/api/multidrive"))
+                || path.startsWith("/api/chatgpt") || path.startsWith("/api/agy")
+                || path.startsWith("/api/edge") || path.startsWith("/api/multidrive"))
             return 135000;
         return 30000;
     }
@@ -220,10 +221,10 @@ final class Transport {
                             if (!closed && port == sender) sender.postMessage(new WebMessage(answer));
                         };
                         String action = q.optString("action");
-                        if (action.matches("connect|biometric|linkAccount|dictate")) {
+                        if (action.matches("connect|biometric|linkAccount|dictate|audioRecord")) {
                             // A status check, restored tab or generated app must never
                             // trigger the system permission sheet on its own.
-                            String gate = action.equals("dictate")
+                            String gate = (action.equals("dictate") || action.equals("audioRecord"))
                                 ? "window.__ulemiTakeDictation?.() === true"
                                 : "navigator.userActivation?.isActive === true";
                             view.evaluateJavascript(gate, active -> {
@@ -255,7 +256,7 @@ final class Transport {
             c = request(Uri.parse(HOME + path.substring(1)), method);
             if (q.has("body")) {
                 byte[] bytes = q.getString("body").getBytes(StandardCharsets.UTF_8);
-                if (bytes.length > 2097152) throw new IOException();
+                if (bytes.length > 16777216) throw new IOException();
                 c.setDoOutput(true);
                 c.setFixedLengthStreamingMode(bytes.length);
                 c.setRequestProperty("Content-Type","application/json");
@@ -266,7 +267,7 @@ final class Transport {
                  ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                 byte[] buf = new byte[8192];
                 if (in != null) for (int n; (n = in.read(buf)) != -1;) {
-                    if (out.size() + n > 2097152) throw new IOException();
+                    if (out.size() + n > 16777216) throw new IOException();
                     out.write(buf,0,n);
                 }
                 return "[" + id + "," + code + "," + JSONObject.quote(out.toString("UTF-8")) + "]";

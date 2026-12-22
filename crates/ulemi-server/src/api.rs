@@ -113,6 +113,11 @@ impl State {
         self
     }
 
+    pub fn with_native_gemma_bridge(self, url: String, token: String) -> Self {
+        self.edge.set_native_bridge(url, token);
+        self
+    }
+
     fn guest(store: Store, usage: provider::GuestLimits) -> Self {
         let mut state = Self::workspace(store, None, true);
         Arc::make_mut(&mut state.model).usage = Some(usage);
@@ -219,6 +224,12 @@ pub fn router(state: State) -> Router {
         .route("/api/edge", get(edge::status).put(edge::update))
         .route("/api/edge/download", post(edge::trigger_download))
         .route("/api/edge/predict", post(edge::predict))
+        .route("/api/edge/scenes", post(edge::scenes))
+        .route("/api/edge/bear", post(edge::bear_interact))
+        .route(
+            "/api/edge/audio",
+            post(edge::audio_input).layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
         .route(
             "/",
             get(|| async { Html(include_str!("../../../web/index.html")) }),
@@ -370,7 +381,12 @@ pub fn router(state: State) -> Router {
         .route("/api/multidrive/connect", post(multidrive::connect_local))
         .route("/api/mcp/{id}", axum::routing::put(mcp::select))
         .route("/api/traces/{id}", get(trace::read))
-        .route("/api/desk", get(desk::history).post(desk::submit))
+        .route(
+            "/api/desk",
+            get(desk::history)
+                .post(desk::submit)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
         .route("/api/desk/{id}", get(desk::read))
         .route("/api/desk/{id}/confirm", post(desk::confirm))
         .route("/api/connections", get(connections::list))

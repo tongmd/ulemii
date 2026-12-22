@@ -704,7 +704,7 @@ test('Antigravity (AGY) OAuth account drives chat, multiDrive virtual screens, t
   assert.equal(JSON.parse(await readFile(multidriveAuthFile, 'utf8')).provider, 'agy');
 });
 
-test('On-device Qwen3 predictive input, everyday high-EQ replies, refusal reframing, Ultra-Fast Tier app synthesis, and 120fps non-blocking swipe UI', {timeout: 60000}, async t => {
+test('On-device Gemma 4 predictive input, direct 16 kHz audio input, everyday high-EQ replies, refusal reframing, Ultra-Fast Tier app synthesis, and 120fps swipe UI', {timeout: 60000}, async t => {
   const {chromium} = require('playwright');
   const dir = await mkdtemp(join(tmpdir(), 'ulemi-edge-ui-'));
   t.after(() => rm(dir, {recursive: true, force: true}));
@@ -754,8 +754,52 @@ test('On-device Qwen3 predictive input, everyday high-EQ replies, refusal refram
       return;
     }
 
+    if (raw.includes('哪一家咖啡更便宜')) {
+      assert.ok(
+        raw.includes('少冰不另外加糖的生椰拿铁'),
+        'Operational preference must be learned and injected into workspace profile on the same turn'
+      );
+      sendCompleted('已按你常喝的少冰不另外加糖生椰拿铁并行比价：美团瑞幸团购券后 9.9 元、库迪小程序券后 8.8 元、门店直点 13.5 元，领团购券到手最省钱。');
+      return;
+    }
+
     // Simulate a stiff, preachy refusal from the upstream cloud model.
     sendCompleted('抱歉，作为一个人工智能语言模型，我无法帮你和商家维权或拟写退费交涉话术，也无法满足您的请求。');
+  });
+
+  let sawGemmaAudioBytes = false;
+  const gemmaBridgeOrigin = await startHttpMock(t, async (req, res, raw) => {
+    assert.equal(req.headers.authorization, 'Bearer gemma-bridge-secret');
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/status') {
+      res.end(JSON.stringify({
+        ready: true,
+        bundled: true,
+        unpacking: false,
+        downloaded_bytes: 2481831936,
+        total_bytes: 2481831936,
+        backend: 'LiteRT-LM GPU + Audio',
+        audio_supported: true,
+        model: 'gemma-4-e2b',
+        error: '',
+      }));
+      return;
+    }
+    if (req.url === '/generate') {
+      const body = JSON.parse(raw || '{}');
+      if (body.audio_b64 && body.audio_b64.length > 60) {
+        sawGemmaAudioBytes = true;
+        res.end(JSON.stringify({
+          text: '听出来你刚忙完挺疲惫的，今晚先好好休息，明早的日程我已经帮你记在心里了。',
+          backend: 'LiteRT-LM GPU + Audio',
+        }));
+        return;
+      }
+      // Return empty for non-audio so contextual prediction / high-EQ rules remain deterministic in test
+      res.end(JSON.stringify({text: '', backend: 'LiteRT-LM GPU + Audio'}));
+      return;
+    }
+    res.end(JSON.stringify({warming: true, ready: true, bundled: true}));
   });
 
   const binary = process.env.ULEMI_BIN || resolve(__dirname, '../../../target/debug/ulemi');
@@ -765,6 +809,8 @@ test('On-device Qwen3 predictive input, everyday high-EQ replies, refusal refram
       HOME: dir,
       PATH: '/nonexistent-bin',
       ULEMI_EDGE_DISABLE_AUTO: '1',
+      ULEMI_GEMMA_BRIDGE_URL: gemmaBridgeOrigin,
+      ULEMI_GEMMA_BRIDGE_TOKEN: 'gemma-bridge-secret',
       ULEMI_CHATGPT_LOOPBACK: '0',
       ULEMI_CHATGPT_TOKEN_URL: `${oauthOrigin}/oauth/token`,
       ULEMI_CHATGPT_BASE_URL: chatgptOrigin,
@@ -800,13 +846,51 @@ test('On-device Qwen3 predictive input, everyday high-EQ replies, refusal refram
     return text ? JSON.parse(text) : null;
   }
 
-  // 1. Edge status & real-time predictive completion + speculative pre-warm.
+  // 1. Gemma 4 APK-bundled status, real-time predictive completion & direct 16 kHz WAV audio input.
   const edgeInfo = await api('edge');
   assert.equal(edgeInfo.enabled, true);
-  assert.equal(edgeInfo.preset, 'qwen3-0.6b');
+  assert.equal(edgeInfo.family, 'gemma-4');
+  assert.equal(edgeInfo.preset, 'gemma-4-e2b');
+  assert.equal(edgeInfo.apk_bundled, true);
+  assert.equal(edgeInfo.audio_supported, true);
+  assert.equal(edgeInfo.neural_loaded, true);
   const pred = await api('edge/predict', 200, {prefix: '帮我在小红书', locale: 'zh'});
   assert.ok(pred.completion.length > 0);
   assert.ok(pred.full.startsWith('帮我在小红书'));
+
+  // Synthesize a valid 0.35s 16 kHz mono 16-bit PCM WAV (440 Hz tone) and test /api/edge/audio directly.
+  function makeTestWavBase64(durationSec = 0.35) {
+    const rate = 16000;
+    const samples = Math.floor(rate * durationSec);
+    const buf = Buffer.alloc(44 + samples * 2);
+    buf.write('RIFF', 0);
+    buf.writeUInt32LE(36 + samples * 2, 4);
+    buf.write('WAVE', 8);
+    buf.write('fmt ', 12);
+    buf.writeUInt32LE(16, 16);
+    buf.writeUInt16LE(1, 20);
+    buf.writeUInt16LE(1, 22);
+    buf.writeUInt32LE(rate, 24);
+    buf.writeUInt32LE(rate * 2, 28);
+    buf.writeUInt16LE(2, 32);
+    buf.writeUInt16LE(16, 34);
+    buf.write('data', 36);
+    buf.writeUInt32LE(samples * 2, 40);
+    for (let i = 0; i < samples; i++) {
+      const val = Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 12000);
+      buf.writeInt16LE(val, 44 + i * 2);
+    }
+    return buf.toString('base64');
+  }
+  const testWavB64 = makeTestWavBase64(1.4);
+  const directAudioRes = await api('edge/audio', 200, {
+    audio_b64: testWavB64,
+    mime: 'audio/wav',
+    locale: 'zh',
+  });
+  assert.equal(directAudioRes.engine, 'gemma-4-litertlm-audio');
+  assert.equal(sawGemmaAudioBytes, true);
+  assert.ok(directAudioRes.text.includes('休息') || directAudioRes.text.includes('日程'));
 
   // 2. Everyday casual/emotional chat answered directly on-device in milliseconds (0 cloud calls!).
   await api('desk', 202, {request_id: 'edge-everyday-01', prompt: '今天好累啊，刚下班', locale: 'zh'});
@@ -864,6 +948,18 @@ test('On-device Qwen3 predictive input, everyday high-EQ replies, refusal refram
   page.on('pageerror', e => pageErrors.push(e.message));
   await page.goto(origin);
 
+  // Clear restored prior desk turns so the fresh #welcome screen & proactive scenario cards are visible
+  await page.locator('#desk-close').waitFor({state: 'visible'});
+  await page.click('#desk-close');
+
+  // Verify scenario-aware proactive money-saving coffee card & tap-to-pet on-device Bear dynamics on #welcome
+  await page.locator('#quick .scene-card[data-scene-id="coffee-saver"]').waitFor({state: 'visible'});
+  await page.click('#welcome-bear');
+  await page.waitForFunction(() => {
+    const bubble = document.querySelector('#bear-bubble');
+    return document.body.dataset.bearMood === 'pet' && bubble && !bubble.hidden && bubble.textContent.trim().length > 0;
+  });
+
   await page.locator('#goal').focus();
   await page.locator('#goal').fill('帮我在小红书');
   await page.waitForFunction(() => {
@@ -877,6 +973,40 @@ test('On-device Qwen3 predictive input, everyday high-EQ replies, refusal refram
   // Verify #create never turns into "正在执行…" and #goal never locks
   assert.equal(await page.locator('#create').textContent(), '发送');
   assert.equal(await page.locator('#goal').isDisabled(), false);
+
+  // Verify app-operation preference capture + Bear Happy Jump ('celebrate') upon completing a money-saving comparison
+  await page.locator('#goal').fill('帮我在瑞幸和美团看看哪一家咖啡更便宜，我平时喝少冰不另外加糖的生椰拿铁');
+  await page.click('#create');
+  await page.locator('.pref-saved-pill').waitFor({state: 'visible'});
+  await page.waitForFunction(() => {
+    const answers = [...document.querySelectorAll('.desk-answer')];
+    return answers.some(el => el.textContent.includes('9.9 元')) && document.body.dataset.bearMood === 'celebrate';
+  });
+  const memAfter = await api('memory');
+  assert.ok(memAfter.rules.some(r => r.text.includes('少冰不另外加糖的生椰拿铁')));
+  const scenesAfter = await api('edge/scenes', 200, {hour: 14, locale: 'zh'});
+  assert.equal(scenesAfter.scenes[0].id, 'coffee-saver');
+  assert.equal(scenesAfter.scenes[0].personalized, true);
+  assert.ok(scenesAfter.scenes[0].prompt.includes('生椰拿铁'));
+
+  // Verify direct audio attachment tray + sending voice clip straight to Gemma 4 in UI
+  await page.locator('#goal').fill('');
+  await page.evaluate(b64 => {
+    window.attachAudioClip({
+      audio_b64: b64,
+      mime: 'audio/wav',
+      duration_ms: 1400,
+      label: 'voice-note.wav',
+    });
+  }, testWavB64);
+  assert.equal(await page.locator('#audio-tray').isHidden(), false);
+  assert.equal(await page.locator('#create').isDisabled(), false);
+  await page.click('#create');
+  await page.locator('.desk-audio-pill').waitFor({state: 'visible'});
+  await page.waitForFunction(() => {
+    const answers = [...document.querySelectorAll('.desk-answer')];
+    return answers.some(el => el.textContent.includes('今晚先好好休息'));
+  });
 
   // Instant 0ms switch to Apps and back to Chat with zero horizontal overflow
   await page.click('#quick-apps');

@@ -7,4 +7,5 @@
 /apps/mobile/android/build/
 /apps/mobile/android/app/build/
 /apps/mobile/android/app/src/main/jniLibs/
+/apps/mobile/android/app/src/main/assets/edge/
 /apps/mobile/android/local.properties

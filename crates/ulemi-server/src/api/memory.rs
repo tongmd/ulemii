@@ -359,6 +359,197 @@ pub(super) async fn get(
     }
 }
 
+// Domain bitmask so related preferences (e.g. "生椰拿铁 少冰 无糖") match
+// high-level scenario queries (e.g. "哪一家咖啡更便宜") without literal overlap.
+pub(super) fn domain_mask(s: &str) -> u8 {
+    let lower = s.to_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|k| lower.contains(k));
+    let mut mask = 0u8;
+    if has(&[
+        "咖啡",
+        "拿铁",
+        "美式",
+        "生椰",
+        "澳白",
+        "卡布",
+        "摩卡",
+        "浓缩",
+        "瑞幸",
+        "库迪",
+        "星巴克",
+        "manner",
+        "奶茶",
+        "果茶",
+        "喜茶",
+        "霸王茶姬",
+        "茶姬",
+        "少冰",
+        "去冰",
+        "热饮",
+        "冰饮",
+        "无糖",
+        "不另外加糖",
+        "三分糖",
+        "半糖",
+        "少甜",
+        "燕麦奶",
+        "厚乳",
+        "深烘",
+        "浅烘",
+        "豆子",
+        "coffee",
+        "latte",
+        "americano",
+        "espresso",
+        "cappuccino",
+        "oat milk",
+        "unsweetened",
+        "less ice",
+        "luckin",
+        "cotti",
+        "starbucks",
+    ]) {
+        mask |= 0b0001;
+    }
+    if has(&[
+        "外卖",
+        "团购",
+        "点餐",
+        "午饭",
+        "午餐",
+        "晚饭",
+        "晚餐",
+        "早餐",
+        "夜宵",
+        "火锅",
+        "烧烤",
+        "日料",
+        "轻食",
+        "沙拉",
+        "美团",
+        "大众点评",
+        "饿了么",
+        "忌口",
+        "不吃",
+        "香菜",
+        "折耳根",
+        "洋葱",
+        "葱姜蒜",
+        "微辣",
+        "不辣",
+        "免辣",
+        "少油",
+        "少盐",
+        "清淡",
+        "takeout",
+        "delivery",
+        "lunch",
+        "dinner",
+        "spicy",
+        "cilantro",
+        "allergy",
+        "diet",
+    ]) {
+        mask |= 0b0010;
+    }
+    if has(&[
+        "比价",
+        "便宜",
+        "省钱",
+        "划算",
+        "优惠",
+        "团购券",
+        "券后",
+        "折扣",
+        "底价",
+        "平替",
+        "二手",
+        "淘宝",
+        "京东",
+        "闲鱼",
+        "拼多多",
+        "得物",
+        "山姆",
+        "盒马",
+        "预算",
+        "以内",
+        "不超过",
+        "封顶",
+        "cheaper",
+        "save money",
+        "deal",
+        "coupon",
+        "discount",
+        "budget",
+        "lowest price",
+    ]) {
+        mask |= 0b0100;
+    }
+    if has(&[
+        "打车",
+        "叫车",
+        "滴滴",
+        "高德",
+        "机票",
+        "航班",
+        "高铁",
+        "火车",
+        "酒店",
+        "民宿",
+        "携程",
+        "飞猪",
+        "去哪儿",
+        "12306",
+        "靠窗",
+        "靠过道",
+        "无烟",
+        "高楼层",
+        "安静",
+        "行李",
+        "直飞",
+        "ride",
+        "taxi",
+        "flight",
+        "hotel",
+        "window seat",
+        "aisle",
+        "non-smoking",
+        "quiet room",
+    ]) {
+        mask |= 0b1000;
+    }
+    mask
+}
+
+pub(super) fn domain_rules(state: &State, query: &str, limit: usize) -> Vec<String> {
+    let db = snapshot(state);
+    if !enabled(&db) || limit == 0 {
+        return Vec::new();
+    }
+    let q_mask = domain_mask(query);
+    let q_terms = terms(query);
+    let prefix = account_key("");
+    let mut ranked: Vec<_> = stored(&db, &prefix)
+        .filter_map(|r| {
+            let raw = r["text"].as_str()?;
+            let lower = raw.to_lowercase();
+            let r_mask = domain_mask(&lower);
+            let domain_overlap = (q_mask & r_mask).count_ones() as usize;
+            let term_hits = q_terms
+                .iter()
+                .filter(|term| lower.contains(term.as_str()))
+                .count();
+            // General budget/deal rules (0b0100) also assist money-saving queries in other domains,
+            // without leaking coffee/food taste rules into unrelated shopping cards.
+            let budget_bonus = usize::from(q_mask != 0 && (r_mask & 0b0100) != 0);
+            let total = domain_overlap * 3 + term_hits + budget_bonus;
+            (total > 0).then_some((std::cmp::Reverse((total, updated(r))), raw.to_owned()))
+        })
+        .collect();
+    ranked.sort_by_key(|(rank, _)| *rank);
+    ranked.into_iter().take(limit).map(|(_, t)| t).collect()
+}
+
 // Include adjacent characters for queries in languages without word boundaries.
 fn terms(query: &str) -> HashSet<String> {
     let mut terms = HashSet::new();
@@ -413,14 +604,17 @@ fn selected_context(state: &State, query: &str) -> Value {
     let mut selected = Vec::new();
     if enabled(&db) {
         let terms = terms(query);
+        let q_mask = domain_mask(query);
         let prefix = account_key("");
         let mut ranked: Vec<_> = stored(&db, &prefix)
             .map(|r| {
                 let text = r["text"].as_str().unwrap().to_lowercase();
-                let score = terms
-                    .iter()
-                    .filter(|term| text.contains(term.as_str()))
-                    .count();
+                let domain_score = ((q_mask & domain_mask(&text)).count_ones() as usize) * 3;
+                let score = domain_score
+                    + terms
+                        .iter()
+                        .filter(|term| text.contains(term.as_str()))
+                        .count();
                 // Response length and language preferences also apply to unrelated topics.
                 let general = matches!(
                     r["preference_key"].as_str(),

@@ -106,9 +106,10 @@
     </div>
 
     <a class="brand" href="#" aria-label="Ulemii">
-      <span class="brand-bear"><img src="/assets/bear.png?v=guardian1" alt=""></span>
+      <span id="brand-bear" class="brand-bear" role="button" tabindex="0" aria-label="与小熊互动"><img src="/assets/bear.png?v=guardian1" alt=""></span>
       <span class="brand-label">Ulemii</span>
     </a>
+    <div id="brand-bear-pop" class="brand-bear-pop" role="status" aria-live="polite" hidden></div>
 
     <div class="top-right">
       <button id="quick-apps" type="button" class="quick-apps-btn" aria-label="小应用">
@@ -136,12 +137,26 @@
     <div id="pager-viewport" class="pager-viewport">
       <div id="pane-chat" class="swipe-pane">
         <section id="welcome" class="welcome" hidden>
-          <div class="welcome-bear-halo">
-            <img src="/assets/bear.png?v=guardian1" alt="Ulemii">
+          <div id="welcome-bear-stage" class="welcome-bear-stage">
+            <button id="welcome-bear" type="button" class="welcome-bear-halo" aria-label="轻点与小熊互动">
+              <span class="bear-figure">
+                <img src="/assets/bear.png?v=guardian1" alt="Ulemii">
+              </span>
+              <svg class="bear-sparkles" viewBox="0 0 140 140" aria-hidden="true">
+                <path class="sp-1" d="M23 34L26 25L29 34L38 37L29 40L26 49L23 40L14 37Z"/>
+                <path class="sp-2" d="M114 28L116.5 20.5L119 28L126.5 30.5L119 33L116.5 40.5L114 33L106.5 30.5Z"/>
+                <path class="sp-3" d="M19 94L21.2 88L23.4 94L29.4 96.2L23.4 98.4L21.2 104.4L19 98.4L13 96.2Z"/>
+                <circle class="sp-4" cx="120" cy="90" r="3.4"/>
+              </svg>
+            </button>
+            <div id="bear-bubble" class="bear-bubble" role="status" aria-live="polite" hidden>
+              <span id="bear-bubble-text" class="bear-bubble-text"></span>
+              <button id="bear-bubble-action" type="button" class="bear-bubble-action" hidden></button>
+            </div>
           </div>
           <h1 class="welcome-title">你好，我是 Ulemii</h1>
           <p class="welcome-intro" data-text="intro">我多想一步，你说了算。</p>
-          <div id="quick" class="quick"></div>
+          <div id="quick" class="quick" aria-label="分场景主动建议"></div>
         </section>
 
         <section id="desk" hidden>
@@ -224,6 +239,8 @@
       <button id="collaborate" type="button" class="composer-mode" aria-pressed="false" data-text="collaborate"></button>
     </div>
     <div id="edge-suggestions" class="edge-suggestions" hidden></div>
+    <div id="audio-tray" class="audio-tray" hidden aria-live="polite"></div>
+    <input id="audio-file" type="file" accept="audio/*,.wav,.mp3,.m4a,.aac,.ogg,.flac,.webm" hidden>
     <div class="composer-main">
       <button id="examples" type="button" class="composer-plus" aria-label="示例">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">

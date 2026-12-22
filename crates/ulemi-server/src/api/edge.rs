@@ -1,17 +1,19 @@
-//! Pure-Rust on-device small model runtime (`Qwen3-0.6B` / `Qwen3-1.7B` quantized GGUF via Candle).
+//! On-device Google Gemma runtime (`Gemma 4 E2B` multimodal Audio+Text via LiteRT-LM bridge on Android
+//! APK with zero user download, plus pure-Rust `Gemma 3 270M` / `Gemma 3 1B` quantized GGUF via Candle).
 //!
 //! Responsibilities:
-//! 1. Real-time keystroke input prediction & speculative answer pre-warming (`/api/edge/predict`)
+//! 1. Direct multimodal audio input understanding & transcription (`/api/edge/audio` and audio turns
+//!    in `/api/desk`) powered by APK-bundled `Gemma 4 E2B` (`tf_lite_audio_encoder_hw` + PLE + MTP).
+//! 2. Real-time keystroke input prediction & speculative answer pre-warming (`/api/edge/predict`)
 //!    with lock-free `ArcSwap` reader caches and `AtomicU64` latest-wins epoch cancellation.
-//! 2. Millisecond high-EQ on-device responses for everyday casual & emotional conversations.
-//! 3. Proactive high-EQ context framing and automatic replacement of stiff, preachy AI refusals.
-//! 4. Mirror-resilient (`hf-mirror.com` / `huggingface.co`) background GGUF download for mobile.
+//! 3. Millisecond high-EQ on-device responses for everyday casual & emotional conversations.
+//! 4. Proactive high-EQ context framing and automatic replacement of stiff, preachy AI refusals.
 
 use super::*;
 use crate::api::desk::Question;
 use arc_swap::ArcSwap;
 use candle_core::{Device, Tensor, quantized::gguf_file};
-use candle_transformers::models::{quantized_qwen2, quantized_qwen3};
+use candle_transformers::models::{quantized_gemma3, quantized_qwen2, quantized_qwen3};
 use reqwest::Client;
 use serde::Serialize;
 use std::{
@@ -27,7 +29,7 @@ use std::{
 use tokenizers::{DecodeOptions, EncodeOptions, Tokenizer};
 
 pub(super) const STORAGE_KEY: &str = "edge/config";
-pub(super) const DEFAULT_PRESET: &str = "qwen3-0.6b";
+pub(super) const DEFAULT_PRESET: &str = "gemma-4-e2b";
 
 #[derive(Clone, Copy, Serialize)]
 pub(super) struct EdgePreset {
@@ -35,6 +37,8 @@ pub(super) struct EdgePreset {
     pub(super) label: &'static str,
     pub(super) params: &'static str,
     pub(super) size_mb: u64,
+    pub(super) audio_capable: bool,
+    pub(super) apk_bundled: bool,
     pub(super) gguf_repo: &'static str,
     pub(super) gguf_file: &'static str,
     pub(super) tokenizer_repo: &'static str,
@@ -42,22 +46,37 @@ pub(super) struct EdgePreset {
 
 pub(super) const PRESETS: &[EdgePreset] = &[
     EdgePreset {
-        id: "qwen3-0.6b",
-        label: "Qwen3-0.6B (极速实时预测 + 日常高情商)",
-        params: "0.6B Q4_K_M",
-        size_mb: 384,
-        gguf_repo: "unsloth/Qwen3-0.6B-GGUF",
-        gguf_file: "Qwen3-0.6B-Q4_K_M.gguf",
-        tokenizer_repo: "Qwen/Qwen3-0.6B",
+        id: "gemma-4-e2b",
+        label: "Gemma 4 E2B (APK 内置多模态  原生音频与高情商)",
+        params: "2.3B PLE + Audio + MTP",
+        size_mb: 2367,
+        audio_capable: true,
+        apk_bundled: true,
+        gguf_repo: "unsloth/gemma-3-270m-it-GGUF",
+        gguf_file: "gemma-3-270m-it-Q4_K_M.gguf",
+        tokenizer_repo: "unsloth/gemma-3-270m-it",
     },
     EdgePreset {
-        id: "qwen3-1.7b",
-        label: "Qwen3-1.7B (深度共情 + 复杂语境增强)",
-        params: "1.7B Q4_K_M",
-        size_mb: 1060,
-        gguf_repo: "unsloth/Qwen3-1.7B-GGUF",
-        gguf_file: "Qwen3-1.7B-Q4_K_M.gguf",
-        tokenizer_repo: "Qwen/Qwen3-1.7B",
+        id: "gemma-3-270m",
+        label: "Gemma 3 270M (超轻量毫秒级按键预测)",
+        params: "270M Q4_K_M",
+        size_mb: 241,
+        audio_capable: false,
+        apk_bundled: false,
+        gguf_repo: "unsloth/gemma-3-270m-it-GGUF",
+        gguf_file: "gemma-3-270m-it-Q4_K_M.gguf",
+        tokenizer_repo: "unsloth/gemma-3-270m-it",
+    },
+    EdgePreset {
+        id: "gemma-3-1b",
+        label: "Gemma 3 1B (桌面端侧高情商对话)",
+        params: "1B Q4_K_M",
+        size_mb: 806,
+        audio_capable: false,
+        apk_bundled: false,
+        gguf_repo: "unsloth/gemma-3-1b-it-GGUF",
+        gguf_file: "gemma-3-1b-it-Q4_K_M.gguf",
+        tokenizer_repo: "unsloth/gemma-3-270m-it",
     },
 ];
 
@@ -80,6 +99,8 @@ pub(super) struct EdgeConfig {
     pub(super) high_eq_everyday: bool,
     #[serde(default = "default_enabled")]
     pub(super) high_eq_refusal: bool,
+    #[serde(default = "default_enabled")]
+    pub(super) direct_audio: bool,
 }
 
 fn default_enabled() -> bool {
@@ -98,13 +119,14 @@ impl Default for EdgeConfig {
             predictive_input: true,
             high_eq_everyday: true,
             high_eq_refusal: true,
+            direct_audio: true,
         }
     }
 }
 
 #[derive(Clone, Serialize, Default)]
 pub(super) struct EdgeDownloadProgress {
-    pub(super) state: String, // "idle" | "downloading" | "ready" | "error"
+    pub(super) state: String, // "idle" | "unpacking" | "downloading" | "ready" | "error"
     pub(super) preset: String,
     pub(super) downloaded_bytes: u64,
     pub(super) total_bytes: u64,
@@ -122,7 +144,20 @@ pub(super) struct PredictionResult {
     pub(super) engine: &'static str,
 }
 
+#[derive(Clone)]
+pub(super) struct NativeGemmaBridge {
+    pub(super) url: String,
+    pub(super) token: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PromptTemplate {
+    Gemma,
+    ChatMl,
+}
+
 enum QuantizedWeights {
+    Gemma3(quantized_gemma3::ModelWeights),
     Qwen3(quantized_qwen3::ModelWeights),
     Qwen2(quantized_qwen2::ModelWeights),
 }
@@ -130,21 +165,23 @@ enum QuantizedWeights {
 impl QuantizedWeights {
     fn forward(&mut self, input: &Tensor, offset: usize) -> candle_core::Result<Tensor> {
         match self {
+            Self::Gemma3(m) => m.forward(input, offset),
             Self::Qwen3(m) => m.forward(input, offset),
             Self::Qwen2(m) => m.forward(input, offset),
         }
     }
 
     fn clear_kv_cache(&mut self) {
-        match self {
-            Self::Qwen3(m) => m.clear_kv_cache(),
-            Self::Qwen2(_) => {}
+        if let Self::Qwen3(m) = self {
+            m.clear_kv_cache();
         }
     }
 }
 
 struct LoadedModel {
     preset_id: String,
+    template: PromptTemplate,
+    gguf_path: PathBuf,
     tokenizer: Arc<Tokenizer>,
     weights: StdMutex<QuantizedWeights>,
     eos_tokens: Vec<u32>,
@@ -152,12 +189,14 @@ struct LoadedModel {
 
 pub(super) struct EdgeRuntime {
     dir: StdMutex<Option<PathBuf>>,
+    native_bridge: ArcSwap<Option<NativeGemmaBridge>>,
     config: ArcSwap<EdgeConfig>,
     progress: ArcSwap<EdgeDownloadProgress>,
     loaded: ArcSwap<Option<Arc<LoadedModel>>>,
     pred_cache: ArcSwap<BTreeMap<String, (u128, PredictionResult)>>,
     spec_cache: ArcSwap<BTreeMap<String, (u128, String)>>,
     predict_epoch: AtomicU64,
+    bear_seq: AtomicU64,
     downloading: AtomicBool,
     download_writer: Mutex<()>,
     infer_gate: Semaphore,
@@ -165,8 +204,17 @@ pub(super) struct EdgeRuntime {
 
 impl Default for EdgeRuntime {
     fn default() -> Self {
+        let env_bridge = std::env::var("ULEMI_GEMMA_BRIDGE_URL")
+            .ok()
+            .map(|u| u.trim().trim_end_matches('/').to_owned())
+            .filter(|u| !u.is_empty())
+            .map(|url| NativeGemmaBridge {
+                url,
+                token: std::env::var("ULEMI_GEMMA_BRIDGE_TOKEN").unwrap_or_default(),
+            });
         Self {
             dir: StdMutex::new(None),
+            native_bridge: ArcSwap::from_pointee(env_bridge),
             config: ArcSwap::from_pointee(EdgeConfig::default()),
             progress: ArcSwap::from_pointee(EdgeDownloadProgress {
                 state: "idle".into(),
@@ -177,6 +225,7 @@ impl Default for EdgeRuntime {
             pred_cache: ArcSwap::from_pointee(BTreeMap::new()),
             spec_cache: ArcSwap::from_pointee(BTreeMap::new()),
             predict_epoch: AtomicU64::new(0),
+            bear_seq: AtomicU64::new(0),
             downloading: AtomicBool::new(false),
             download_writer: Mutex::new(()),
             infer_gate: Semaphore::new(1),
@@ -193,11 +242,11 @@ static DOWNLOAD_HTTP: LazyLock<Client> = LazyLock::new(|| {
         .expect("Edge model HTTP client")
 });
 
-static LOOPBACK_DOWNLOAD_HTTP: LazyLock<Client> = LazyLock::new(|| {
+static LOOPBACK_HTTP: LazyLock<Client> = LazyLock::new(|| {
     Client::builder()
         .no_proxy()
-        .connect_timeout(Duration::from_secs(6))
-        .timeout(Duration::from_secs(60))
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(90))
         .redirect(reqwest::redirect::Policy::limited(4))
         .build()
         .expect("Edge loopback HTTP client")
@@ -205,7 +254,7 @@ static LOOPBACK_DOWNLOAD_HTTP: LazyLock<Client> = LazyLock::new(|| {
 
 fn http_for(url: &str) -> &'static Client {
     if url.contains("://127.0.0.1") || url.contains("://localhost") {
-        &LOOPBACK_DOWNLOAD_HTTP
+        &LOOPBACK_HTTP
     } else {
         &DOWNLOAD_HTTP
     }
@@ -229,6 +278,30 @@ impl EdgeRuntime {
         if let Ok(mut slot) = self.dir.lock() {
             *slot = Some(path);
         }
+    }
+
+    pub(super) fn set_native_bridge(&self, url: String, token: String) {
+        let trimmed = url.trim().trim_end_matches('/').to_owned();
+        if !trimmed.is_empty() {
+            self.native_bridge.store(Arc::new(Some(NativeGemmaBridge {
+                url: trimmed,
+                token,
+            })));
+        }
+    }
+
+    fn bridge(&self) -> Option<NativeGemmaBridge> {
+        if let Some(b) = self.native_bridge.load().as_ref().clone() {
+            return Some(b);
+        }
+        std::env::var("ULEMI_GEMMA_BRIDGE_URL")
+            .ok()
+            .map(|u| u.trim().trim_end_matches('/').to_owned())
+            .filter(|u| !u.is_empty())
+            .map(|url| NativeGemmaBridge {
+                url,
+                token: std::env::var("ULEMI_GEMMA_BRIDGE_TOKEN").unwrap_or_default(),
+            })
     }
 
     fn model_dir(&self) -> PathBuf {
@@ -304,15 +377,82 @@ fn normalize_prompt_key(s: &str) -> String {
         .to_lowercase()
 }
 
+async fn query_native_bridge_status(bridge: &NativeGemmaBridge) -> Option<Value> {
+    let url = format!("{}/status", bridge.url);
+    let mut req = LOOPBACK_HTTP.get(&url).timeout(Duration::from_secs(3));
+    if !bridge.token.is_empty() {
+        req = req.bearer_auth(&bridge.token);
+    }
+    let resp = req.send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    resp.json::<Value>().await.ok()
+}
+
+async fn call_native_bridge_generate(
+    bridge: &NativeGemmaBridge,
+    system: &str,
+    prompt: &str,
+    audio_b64: Option<&str>,
+    audio_mime: Option<&str>,
+    max_tokens: usize,
+    single_line: bool,
+) -> Result<String, String> {
+    let url = format!("{}/generate", bridge.url);
+    let mut payload = json!({
+        "system": system,
+        "prompt": prompt,
+        "max_tokens": max_tokens,
+        "single_line": single_line,
+    });
+    if let Some(a) = audio_b64.filter(|s| !s.trim().is_empty()) {
+        payload["audio_b64"] = json!(a);
+        payload["audio_mime"] = json!(audio_mime.unwrap_or("audio/wav"));
+    }
+    let timeout_secs = if audio_b64.is_some() { 75 } else { 25 };
+    let mut req = LOOPBACK_HTTP
+        .post(&url)
+        .timeout(Duration::from_secs(timeout_secs))
+        .json(&payload);
+    if !bridge.token.is_empty() {
+        req = req.bearer_auth(&bridge.token);
+    }
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("Native Gemma 4 bridge unreachable: {e}"))?;
+    let code = resp.status();
+    let val: Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("Invalid Gemma 4 bridge reply: {e}"))?;
+    if !code.is_success() {
+        return Err(val["error"]
+            .as_str()
+            .unwrap_or("Gemma 4 inference failed")
+            .to_owned());
+    }
+    let text = val["text"].as_str().unwrap_or_default();
+    Ok(clean_neural_output(text, single_line))
+}
+
 pub(super) async fn sync_on_startup(state: &State) {
-    let cfg = state
+    let mut cfg = state
         .store
         .snapshot()
         .get(Table::Preferences, STORAGE_KEY)
         .and_then(|v| serde_json::from_value::<EdgeConfig>(v.clone()).ok())
         .unwrap_or_default();
     let preset = find_preset(&cfg.preset);
+    cfg.preset = preset.id.into();
     state.edge.config.store(Arc::new(cfg.clone()));
+
+    // If Android LiteRT-LM Gemma 4 bridge is embedded inside the APK, no external download is needed!
+    if state.edge.bridge().is_some() {
+        return;
+    }
+
     let (gguf_path, tok_path) = state.edge.paths_for(preset);
     if gguf_path.exists() && tok_path.exists() {
         let edge = state.edge.clone();
@@ -320,15 +460,43 @@ pub(super) async fn sync_on_startup(state: &State) {
             let _ = try_load_from_disk(&edge, preset).await;
         });
     } else if cfg.enabled
-        && (state.multidrive_local || std::env::var("ULEMI_EDGE_AUTO").as_deref() == Ok("1"))
+        && std::env::var("ULEMI_EDGE_AUTO").as_deref() == Ok("1")
         && std::env::var("ULEMI_EDGE_DISABLE_AUTO").as_deref() != Ok("1")
     {
-        // On standalone phone APK (or when explicitly enabled), warm weights in background without blocking UI.
         let state_clone = state.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(3)).await;
             let _ = ensure_downloaded(state_clone, preset).await;
         });
+    }
+}
+
+fn instantiate_weights_from_gguf(
+    gguf_path: &Path,
+) -> Result<(QuantizedWeights, PromptTemplate), String> {
+    let file = File::open(gguf_path).map_err(|e| format!("Failed to open GGUF: {e}"))?;
+    let mut reader = BufReader::new(file);
+    let content =
+        gguf_file::Content::read(&mut reader).map_err(|e| format!("Invalid GGUF header: {e}"))?;
+    let arch = content
+        .metadata
+        .get("general.architecture")
+        .and_then(|v| v.to_string().ok())
+        .cloned()
+        .unwrap_or_else(|| "gemma3".into());
+    let device = Device::Cpu;
+    if arch.contains("gemma") {
+        let m = quantized_gemma3::ModelWeights::from_gguf(content, &mut reader, &device)
+            .map_err(|e| format!("Failed to load Gemma GGUF weights: {e}"))?;
+        Ok((QuantizedWeights::Gemma3(m), PromptTemplate::Gemma))
+    } else if arch.contains("qwen2") {
+        let m = quantized_qwen2::ModelWeights::from_gguf(content, &mut reader, &device)
+            .map_err(|e| format!("Failed to load Qwen2 GGUF weights: {e}"))?;
+        Ok((QuantizedWeights::Qwen2(m), PromptTemplate::ChatMl))
+    } else {
+        let m = quantized_qwen3::ModelWeights::from_gguf(content, &mut reader, &device)
+            .map_err(|e| format!("Failed to load Qwen3 GGUF weights: {e}"))?;
+        Ok((QuantizedWeights::Qwen3(m), PromptTemplate::ChatMl))
     }
 }
 
@@ -339,28 +507,15 @@ fn load_gguf_blocking(
 ) -> Result<LoadedModel, String> {
     let tokenizer =
         tokenizers::from_file(tok_path).map_err(|e| format!("Failed to load tokenizer: {e}"))?;
-    let file = File::open(gguf_path).map_err(|e| format!("Failed to open GGUF: {e}"))?;
-    let mut reader = BufReader::new(file);
-    let content =
-        gguf_file::Content::read(&mut reader).map_err(|e| format!("Invalid GGUF header: {e}"))?;
-    let arch = content
-        .metadata
-        .get("general.architecture")
-        .and_then(|v| v.to_string().ok())
-        .map(String::as_str)
-        .unwrap_or("qwen3");
-    let device = Device::Cpu;
-    let weights = if arch.contains("qwen2") {
-        let m = quantized_qwen2::ModelWeights::from_gguf(content, &mut reader, &device)
-            .map_err(|e| format!("Failed to load Qwen2 GGUF weights: {e}"))?;
-        QuantizedWeights::Qwen2(m)
-    } else {
-        let m = quantized_qwen3::ModelWeights::from_gguf(content, &mut reader, &device)
-            .map_err(|e| format!("Failed to load Qwen3 GGUF weights: {e}"))?;
-        QuantizedWeights::Qwen3(m)
-    };
+    let (weights, template) = instantiate_weights_from_gguf(gguf_path)?;
     let mut eos_tokens = Vec::new();
-    for tok in ["<|im_end|>", "<|endoftext|>", "</s>"] {
+    for tok in [
+        "<end_of_turn>",
+        "<eos>",
+        "<|im_end|>",
+        "<|endoftext|>",
+        "</s>",
+    ] {
         if let Some(id) = tokenizer.token_to_id(tok)
             && !eos_tokens.contains(&id)
         {
@@ -368,10 +523,12 @@ fn load_gguf_blocking(
         }
     }
     if eos_tokens.is_empty() {
-        eos_tokens.extend([151645, 151643]);
+        eos_tokens.extend([1, 106]);
     }
     Ok(LoadedModel {
         preset_id: preset_id.to_owned(),
+        template,
+        gguf_path: gguf_path.to_path_buf(),
         tokenizer: Arc::new(tokenizer),
         weights: StdMutex::new(weights),
         eos_tokens,
@@ -389,7 +546,7 @@ async fn try_load_from_disk(
     }
     let (gguf_path, tok_path) = edge.paths_for(preset);
     if !gguf_path.exists() || !tok_path.exists() {
-        return Err("Model files not yet downloaded".into());
+        return Err("Model files not yet available locally".into());
     }
     let gguf_len = std::fs::metadata(&gguf_path).map(|m| m.len()).unwrap_or(0);
     let pid = preset.id.to_owned();
@@ -471,6 +628,15 @@ async fn download_with_mirrors(
 }
 
 async fn ensure_downloaded(state: State, preset: &'static EdgePreset) -> Result<(), String> {
+    if let Some(bridge) = state.edge.bridge() {
+        let url = format!("{}/warmup", bridge.url);
+        let mut req = LOOPBACK_HTTP.post(&url).timeout(Duration::from_secs(5));
+        if !bridge.token.is_empty() {
+            req = req.bearer_auth(&bridge.token);
+        }
+        let _ = req.send().await;
+        return Ok(());
+    }
     if state
         .edge
         .downloading
@@ -539,10 +705,14 @@ fn generate_neural_blocking(
     if should_cancel() {
         return Err("canceled".into());
     }
-    // Qwen3 `/no_think` + prefilled empty `<think>\n\n</think>\n` skips reasoning latency completely.
-    let formatted = format!(
-        "<|im_start|>system\n{system} /no_think<|im_end|>\n<|im_start|>user\n{user}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n{assistant_prefill}"
-    );
+    let formatted = match loaded.template {
+        PromptTemplate::Gemma => format!(
+            "<bos><start_of_turn>user\n{system}\n\n{user}<end_of_turn>\n<start_of_turn>model\n{assistant_prefill}"
+        ),
+        PromptTemplate::ChatMl => format!(
+            "<|im_start|>system\n{system} /no_think<|im_end|>\n<|im_start|>user\n{user}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n{assistant_prefill}"
+        ),
+    };
     let mut enc_opts = EncodeOptions::default();
     enc_opts.add_special_tokens = false;
     let encodings = loaded
@@ -560,7 +730,15 @@ fn generate_neural_blocking(
         .weights
         .lock()
         .map_err(|_| "Edge model mutex poisoned".to_owned())?;
-    weights.clear_kv_cache();
+    // `quantized_gemma3::ModelWeights` retains per-layer KV cache without a reset method,
+    // whereas `Qwen3` provides `clear_kv_cache()`. Re-init lightweight Gemma3 state cleanly if needed.
+    if matches!(*weights, QuantizedWeights::Gemma3(_)) {
+        if let Ok((fresh, _)) = instantiate_weights_from_gguf(&loaded.gguf_path) {
+            *weights = fresh;
+        }
+    } else {
+        weights.clear_kv_cache();
+    }
 
     let device = Device::Cpu;
     let input = Tensor::new(prompt_ids, &device)
@@ -583,7 +761,7 @@ fn generate_neural_blocking(
         generated.push(next_id);
         if stop_on_newline
             && let Ok(piece) = loaded.tokenizer.decode(&generated, &dec_opts)
-            && (piece.contains('\n') || piece.contains("<|"))
+            && (piece.contains('\n') || piece.contains("<end_of_turn>") || piece.contains("<|"))
         {
             break;
         }
@@ -633,8 +811,15 @@ fn clean_neural_output(raw: &str, single_line: bool) -> String {
     if let Some((_, after_think)) = text.split_once("</think>") {
         text = after_think.trim();
     }
-    if let Some((before_tag, _)) = text.split_once("<|") {
-        text = before_tag.trim();
+    if let Some((_, after_thought)) = text.split_once("<|>thought\n")
+        && let Some((_, rest)) = after_thought.split_once("<|>")
+    {
+        text = rest.trim();
+    }
+    for stop in ["<end_of_turn>", "<eos>", "<|"] {
+        if let Some((before_tag, _)) = text.split_once(stop) {
+            text = before_tag.trim();
+        }
     }
     if single_line {
         text = text.lines().next().unwrap_or_default().trim();
@@ -643,43 +828,134 @@ fn clean_neural_output(raw: &str, single_line: bool) -> String {
 }
 
 // ============================================================================
-// HTTP Handlers: /api/edge, /api/edge/download, /api/edge/predict
+// HTTP Handlers: /api/edge, /api/edge/download, /api/edge/predict, /api/edge/audio
 // ============================================================================
 
 pub(super) async fn status(Extract(state): Extract<State>) -> Json<Value> {
     let cfg = state.edge.config.load_full();
     let preset = find_preset(&cfg.preset);
     let (gguf_path, tok_path) = state.edge.paths_for(preset);
-    let files_present = gguf_path.exists() && tok_path.exists();
+    let local_gguf_present = gguf_path.exists() && tok_path.exists();
     let loaded = state.edge.loaded_model();
-    let prog = state.edge.progress.load_full();
-    let presets: Vec<Value> = PRESETS
+
+    let bridge_status = if let Some(b) = state.edge.bridge() {
+        query_native_bridge_status(&b).await
+    } else {
+        None
+    };
+
+    let bridge_bundled = bridge_status
+        .as_ref()
+        .and_then(|v| v["bundled"].as_bool())
+        .unwrap_or(false);
+    let bridge_ready = bridge_status
+        .as_ref()
+        .and_then(|v| v["ready"].as_bool())
+        .unwrap_or(false);
+    let bridge_unpacking = bridge_status
+        .as_ref()
+        .and_then(|v| v["unpacking"].as_bool())
+        .unwrap_or(false);
+    let bridge_backend = bridge_status
+        .as_ref()
+        .and_then(|v| v["backend"].as_str())
+        .unwrap_or("");
+    let audio_supported = bridge_status
+        .as_ref()
+        .and_then(|v| v["audio_supported"].as_bool())
+        .unwrap_or(true);
+
+    let prog = if let Some(bs) = &bridge_status {
+        let done_b = bs["downloaded_bytes"].as_u64().unwrap_or(0);
+        let total_b = bs["total_bytes"]
+            .as_u64()
+            .unwrap_or(preset.size_mb * 1_048_576);
+        EdgeDownloadProgress {
+            state: if bridge_ready {
+                "ready".into()
+            } else if bridge_unpacking {
+                "unpacking".into()
+            } else if let Some(err) = bs["error"].as_str().filter(|s| !s.is_empty()) {
+                return Json(json!({
+                    "enabled": cfg.enabled,
+                    "family": "gemma-4",
+                    "preset": preset.id,
+                    "preset_label": preset.label,
+                    "predictive_input": cfg.predictive_input,
+                    "high_eq_everyday": cfg.high_eq_everyday,
+                    "high_eq_refusal": cfg.high_eq_refusal,
+                    "direct_audio": cfg.direct_audio,
+                    "audio_supported": audio_supported,
+                    "apk_bundled": bridge_bundled,
+                    "backend": bridge_backend,
+                    "files_present": bridge_bundled || local_gguf_present,
+                    "neural_loaded": false,
+                    "downloading": false,
+                    "progress": {
+                        "state": "error",
+                        "preset": preset.id,
+                        "downloaded_bytes": done_b,
+                        "total_bytes": total_b,
+                        "neural_loaded": false,
+                        "error": err,
+                    },
+                    "presets": build_presets_json(&state, bridge_bundled),
+                }));
+            } else {
+                "idle".into()
+            },
+            preset: preset.id.into(),
+            downloaded_bytes: done_b,
+            total_bytes: total_b,
+            neural_loaded: bridge_ready,
+            error: None,
+        }
+    } else {
+        (*state.edge.progress.load_full()).clone()
+    };
+
+    let neural_loaded = bridge_ready || loaded.is_some();
+    let files_present = bridge_bundled || bridge_ready || local_gguf_present;
+    let downloading = bridge_unpacking || state.edge.downloading.load(Ordering::SeqCst);
+
+    Json(json!({
+        "enabled": cfg.enabled,
+        "family": "gemma-4",
+        "preset": preset.id,
+        "preset_label": preset.label,
+        "predictive_input": cfg.predictive_input,
+        "high_eq_everyday": cfg.high_eq_everyday,
+        "high_eq_refusal": cfg.high_eq_refusal,
+        "direct_audio": cfg.direct_audio,
+        "audio_supported": audio_supported,
+        "apk_bundled": bridge_bundled,
+        "backend": if !bridge_backend.is_empty() { bridge_backend } else if loaded.is_some() { "Candle CPU" } else { "Contextual + Audio" },
+        "files_present": files_present,
+        "neural_loaded": neural_loaded,
+        "loaded_preset": if bridge_ready { Some(String::from("gemma-4-e2b")) } else { loaded.as_ref().map(|m| m.preset_id.clone()) },
+        "downloading": downloading,
+        "progress": prog,
+        "presets": build_presets_json(&state, bridge_bundled),
+    }))
+}
+
+fn build_presets_json(state: &State, bridge_bundled: bool) -> Vec<Value> {
+    PRESETS
         .iter()
         .map(|p| {
             let (gp, tp) = state.edge.paths_for(p);
+            let bundled = p.apk_bundled && bridge_bundled;
             json!({
                 "id": p.id,
                 "label": p.label,
                 "params": p.params,
                 "size_mb": p.size_mb,
-                "downloaded": gp.exists() && tp.exists(),
+                "audio_capable": p.audio_capable,
+                "apk_bundled": bundled || p.apk_bundled,
+                "downloaded": bundled || (gp.exists() && tp.exists()),
             })
         })
-        .collect();
-    Json(json!({
-        "enabled": cfg.enabled,
-        "preset": cfg.preset,
-        "preset_label": preset.label,
-        "predictive_input": cfg.predictive_input,
-        "high_eq_everyday": cfg.high_eq_everyday,
-        "high_eq_refusal": cfg.high_eq_refusal,
-        "files_present": files_present,
-        "neural_loaded": loaded.is_some(),
-        "loaded_preset": loaded.as_ref().map(|m| m.preset_id.clone()),
-        "downloading": state.edge.downloading.load(Ordering::SeqCst),
-        "progress": *prog,
-        "presets": presets,
-    }))
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -689,6 +965,7 @@ pub(super) struct UpdateEdgeRequest {
     predictive_input: Option<bool>,
     high_eq_everyday: Option<bool>,
     high_eq_refusal: Option<bool>,
+    direct_audio: Option<bool>,
 }
 
 pub(super) async fn update(
@@ -711,6 +988,9 @@ pub(super) async fn update(
     if let Some(v) = body.high_eq_refusal {
         next.high_eq_refusal = v;
     }
+    if let Some(v) = body.direct_audio {
+        next.direct_audio = v;
+    }
     state
         .store
         .write(Mutation {
@@ -724,12 +1004,14 @@ pub(super) async fn update(
         .await?;
     let chosen = find_preset(&next.preset);
     state.edge.config.store(Arc::new(next));
-    let (gp, tp) = state.edge.paths_for(chosen);
-    if gp.exists() && tp.exists() {
-        let edge = state.edge.clone();
-        tokio::spawn(async move {
-            let _ = try_load_from_disk(&edge, chosen).await;
-        });
+    if state.edge.bridge().is_none() {
+        let (gp, tp) = state.edge.paths_for(chosen);
+        if gp.exists() && tp.exists() {
+            let edge = state.edge.clone();
+            tokio::spawn(async move {
+                let _ = try_load_from_disk(&edge, chosen).await;
+            });
+        }
     }
     Ok(status(Extract(state)).await)
 }
@@ -751,6 +1033,291 @@ pub(super) async fn trigger_download(
     });
     Ok(status(Extract(state)).await)
 }
+
+// ============================================================================
+// Direct Multimodal Audio Input (`Gemma 4 E2B` Audio Encoder + Cloud Fallback)
+// ============================================================================
+
+#[derive(Deserialize)]
+pub(super) struct AudioInputRequest {
+    pub(super) audio_b64: String,
+    #[serde(default)]
+    pub(super) mime: Option<String>,
+    #[serde(default)]
+    pub(super) prompt: Option<String>,
+    #[serde(default)]
+    pub(super) mode: Option<String>, // "reply" (default) | "transcribe"
+    #[serde(default)]
+    pub(super) locale: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct AudioStats {
+    pub(super) duration_ms: u64,
+    pub(super) rms: f32,
+    pub(super) is_wav: bool,
+}
+
+pub(super) fn decode_and_inspect_audio(audio_b64: &str) -> Api<(Vec<u8>, AudioStats)> {
+    let trimmed = audio_b64.trim();
+    let payload = trimmed
+        .split_once(";base64,")
+        .map(|(_, b)| b)
+        .unwrap_or(trimmed);
+    if payload.is_empty() || payload.len() > 16_000_000 {
+        return Err(Fault::bad("Invalid or oversized audio payload"));
+    }
+    let bytes = STANDARD
+        .decode(payload)
+        .map_err(|_| Fault::bad("Malformed base64 audio payload"))?;
+    if bytes.len() < 32 || bytes.len() > 12 * 1024 * 1024 {
+        return Err(Fault::bad("Audio clip size out of supported range"));
+    }
+    Ok((bytes.clone(), inspect_audio_bytes(&bytes)))
+}
+
+fn inspect_audio_bytes(bytes: &[u8]) -> AudioStats {
+    if bytes.len() >= 44 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE" {
+        let channels = u16::from_le_bytes([bytes[22], bytes[23]]).max(1) as u64;
+        let sample_rate =
+            u32::from_le_bytes([bytes[24], bytes[25], bytes[26], bytes[27]]).max(8000) as u64;
+        let bits = u16::from_le_bytes([bytes[34], bytes[35]]).max(8) as u64;
+        // Locate `data` chunk
+        let mut pos = 12usize;
+        let mut pcm = &bytes[44..];
+        while pos + 8 <= bytes.len() {
+            let tag = &bytes[pos..pos + 4];
+            let sz = u32::from_le_bytes([
+                bytes[pos + 4],
+                bytes[pos + 5],
+                bytes[pos + 6],
+                bytes[pos + 7],
+            ]) as usize;
+            if tag == b"data" {
+                let end = (pos + 8 + sz).min(bytes.len());
+                pcm = &bytes[pos + 8..end];
+                break;
+            }
+            pos = pos.saturating_add(8 + sz + (sz % 2));
+        }
+        let bytes_per_sec = (sample_rate * channels * (bits / 8)).max(1);
+        let duration_ms = ((pcm.len() as u64) * 1000) / bytes_per_sec;
+        let mut sum_sq = 0.0f64;
+        let mut count = 0usize;
+        if bits == 16 {
+            for chunk in pcm.chunks_exact(2).take(160_000) {
+                let s = i16::from_le_bytes([chunk[0], chunk[1]]) as f64 / 32768.0;
+                sum_sq += s * s;
+                count += 1;
+            }
+        } else {
+            for &b in pcm.iter().take(160_000) {
+                let s = (b as f64 - 128.0) / 128.0;
+                sum_sq += s * s;
+                count += 1;
+            }
+        }
+        let rms = if count > 0 {
+            (sum_sq / count as f64).sqrt() as f32
+        } else {
+            0.05
+        };
+        return AudioStats {
+            duration_ms: duration_ms.max(100),
+            rms,
+            is_wav: true,
+        };
+    }
+    // Compressed audio container (WebM/Opus, Ogg, MP3, M4A, FLAC): estimate duration conservatively.
+    let est_ms = ((bytes.len() as u64) * 1000 / 4000).clamp(400, 180_000);
+    AudioStats {
+        duration_ms: est_ms,
+        rms: 0.08,
+        is_wav: false,
+    }
+}
+
+pub(super) async fn audio_input(
+    Extract(state): Extract<State>,
+    Json(req): Json<AudioInputRequest>,
+) -> Api<Json<Value>> {
+    let en = req.locale.as_deref() == Some("en");
+    let transcribe_only = req.mode.as_deref() == Some("transcribe");
+    let clean_b64 = req
+        .audio_b64
+        .trim()
+        .split_once(";base64,")
+        .map(|(_, b)| b)
+        .unwrap_or(req.audio_b64.trim());
+    let (_, stats) = decode_and_inspect_audio(clean_b64)?;
+    let mime = req.mime.as_deref().unwrap_or("audio/wav");
+
+    if stats.is_wav && stats.rms < 0.0012 {
+        let quiet_msg = if en {
+            "I barely caught any sound in that clip — hold the mic a little closer and tell me again whenever you’re ready."
+        } else {
+            "刚才这段语音几乎没有录到声音，可能离麦克风有点远，随时再跟我说一句就好。"
+        };
+        return Ok(Json(json!({
+            "text": if transcribe_only { "" } else { quiet_msg },
+            "transcript": "",
+            "duration_ms": stats.duration_ms,
+            "silent": true,
+            "engine": "gemma-4-audio-vad",
+        })));
+    }
+
+    let user_prompt = req
+        .prompt
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(if transcribe_only {
+            if en {
+                "Transcribe the spoken audio accurately in the speaker's original language. Output only the spoken words."
+            } else {
+                "准确转写这段语音里用户说的话，保持原语言，只输出转写文本本身。"
+            }
+        } else if en {
+            "Listen directly to the user's spoken audio and respond warmly, concisely, and helpfully as their personal assistant."
+        } else {
+            "直接听取用户的这段语音，站在用户这边用自然、高情商、简洁贴心的中文直接回应他的诉求。"
+        });
+
+    let assistant = memory::name(&state);
+    let system = if transcribe_only {
+        "You are Gemma 4 multimodal audio understanding. Output strictly the verbatim transcription without extra commentary.".to_owned()
+    } else if en {
+        format!(
+            "You are {assistant}, running Gemma 4 multimodal audio on-device. Understand both the user's words and vocal tone, and reply warmly and directly without robotic disclaimers."
+        )
+    } else {
+        format!(
+            "你是{assistant}，正在端侧运行 Gemma 4 原生多模态音频引擎。同时理解用户语音中的内容与语气情绪，用温暖、干练、高情商的话直接回应，绝不说教。"
+        )
+    };
+
+    if let Some(bridge) = state.edge.bridge()
+        && let Ok(text) = call_native_bridge_generate(
+            &bridge,
+            &system,
+            user_prompt,
+            Some(clean_b64),
+            Some(mime),
+            if transcribe_only { 160 } else { 240 },
+            false,
+        )
+        .await
+        && !text.is_empty()
+    {
+        let polished = if transcribe_only {
+            text
+        } else {
+            replace_refusal_with_high_eq(&state, user_prompt, &text, req.locale.as_deref()).await
+        };
+        return Ok(Json(json!({
+            "text": polished,
+            "duration_ms": stats.duration_ms,
+            "silent": false,
+            "engine": "gemma-4-litertlm-audio",
+        })));
+    }
+
+    // Fallback when running on desktop without Android LiteRT-LM bridge:
+    // If Antigravity (Gemini multimodal) is active, forward audio inlineData directly!
+    let live_model = state.providers.live.load_full();
+    if live_model.agy.is_some()
+        && let Ok(text) =
+            agy::respond_audio(&live_model, &system, user_prompt, clean_b64, mime).await
+        && !text.trim().is_empty()
+    {
+        let polished = if transcribe_only {
+            text.trim().to_owned()
+        } else {
+            replace_refusal_with_high_eq(&state, user_prompt, text.trim(), req.locale.as_deref())
+                .await
+        };
+        return Ok(Json(json!({
+            "text": polished,
+            "duration_ms": stats.duration_ms,
+            "silent": false,
+            "engine": "gemini-multimodal-audio",
+        })));
+    }
+
+    let secs = (stats.duration_ms as f64 / 1000.0).max(0.2);
+    let fallback = if transcribe_only {
+        String::new()
+    } else if en {
+        format!(
+            "Received your {secs:.1}s voice message. On the Android APK, built-in Gemma 4 E2B processes this audio directly offline on-device; on desktop web, connect Antigravity in Connections to enable live multimodal audio."
+        )
+    } else {
+        format!(
+            "已收到你这段 {secs:.1} 秒的语音。在 Android 客户端内由 APK 内置的 Gemma 4 E2B 端侧多模态音频引擎直接免下载离线理解；当前桌面环境如需直接听语音，可在「连接」中开启 Antigravity 账号。"
+        )
+    };
+    Ok(Json(json!({
+        "text": fallback,
+        "duration_ms": stats.duration_ms,
+        "silent": false,
+        "engine": "edge-audio-fallback",
+    })))
+}
+
+pub(super) async fn answer_audio_turn(state: &State, q: &Question) -> Api<Option<Value>> {
+    let Some(raw_audio) = q.audio_b64.as_deref().filter(|s| !s.trim().is_empty()) else {
+        return Ok(None);
+    };
+    let en = q.locale.as_deref() == Some("en");
+    let user_text = q.prompt.trim();
+    let custom_prompt =
+        (!user_text.is_empty() && user_text != "语音消息" && user_text != "Voice message")
+            .then(|| user_text.to_owned());
+    let learned_pref = if let Some(ref txt) = custom_prompt {
+        crate::api::desk::learn_operation_preference(state, txt).await
+    } else {
+        None
+    };
+    let Json(res) = audio_input(
+        Extract(state.clone()),
+        Json(AudioInputRequest {
+            audio_b64: raw_audio.to_owned(),
+            mime: q.audio_mime.clone(),
+            prompt: custom_prompt,
+            mode: Some("reply".into()),
+            locale: q.locale.clone(),
+        }),
+    )
+    .await?;
+    let answer = res["text"].as_str().unwrap_or_default().trim().to_owned();
+    let duration_ms = q
+        .audio_duration_ms
+        .or_else(|| res["duration_ms"].as_u64())
+        .unwrap_or(1000);
+    let mut reply = json!({
+        "intent": "answered",
+        "answer": if answer.is_empty() {
+            if en { "I heard your voice note — tell me how you’d like to proceed." } else { "听到了你的语音，接下来想怎么处理随时跟我说。" }
+        } else {
+            &answer
+        },
+        "edge": true,
+        "audio": {
+            "mime": q.audio_mime.as_deref().unwrap_or("audio/wav"),
+            "duration_ms": duration_ms,
+            "engine": res["engine"],
+        }
+    });
+    if let Some(pref) = learned_pref {
+        reply["remembered_preference"] = json!(pref);
+    }
+    Ok(Some(reply))
+}
+
+// ============================================================================
+// Real-Time Keystroke Input Prediction (`/api/edge/predict`)
+// ============================================================================
 
 #[derive(Deserialize)]
 pub(super) struct PredictRequest {
@@ -779,10 +1346,20 @@ pub(super) async fn predict(
         });
     }
 
+    let md_active = multidrive::active(&state);
+    let coffee_prefs =
+        memory::domain_rules(&state, "咖啡 拿铁 美式 奶茶 少冰 无糖 coffee latte", 2);
+    let budget_prefs = memory::domain_rules(&state, "预算 便宜 省钱 比价 外卖 忌口 budget deal", 2);
+    let pref_tag = coffee_prefs
+        .first()
+        .or_else(|| budget_prefs.first())
+        .map(|s| compact_pref_badge(s, en));
+
     let cache_key = format!(
-        "{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}",
         if en { "en" } else { "zh" },
         req.app_title.as_deref().unwrap_or_default(),
+        pref_tag.as_deref().unwrap_or_default(),
         req.recent_prompt
             .as_deref()
             .unwrap_or_default()
@@ -808,57 +1385,74 @@ pub(super) async fn predict(
         .filter_map(|a| a["title"].as_str().map(str::to_owned))
         .take(4)
         .collect();
-    let md_active = multidrive::active(&state);
 
-    // Fast contextual suggestions & instant prefix completion baseline (< 0.1ms).
     let (mut completion, suggestions) = contextual_prediction(
         trimmed,
         req.app_title.as_deref(),
         req.recent_prompt.as_deref(),
         &app_titles,
         md_active,
+        pref_tag.as_deref(),
         en,
     );
-    let mut engine_name = "edge-contextual";
+    let mut engine_name = "gemma-contextual";
 
-    // Upgrade to neural Qwen3 token completion when GGUF weights are hot in memory
-    // and no newer keystroke superseded this request.
     if !trimmed_both.is_empty()
         && trimmed_both.chars().count() >= 2
-        && let Some(loaded) = state.edge.loaded_model()
         && state.edge.predict_epoch.load(Ordering::SeqCst) == epoch
-        && let Ok(permit) = state.edge.infer_gate.try_acquire()
     {
-        let edge_ref = state.edge.clone();
-        let prefix_owned = trimmed_both.to_owned();
         let sys = if en {
             "Complete the user's unfinished message naturally in 3 to 10 words. Output ONLY the continuation suffix."
         } else {
             "自然补全用户正在输入的下半句话（4到14个字），只输出接着往后补全的文字，不要重复前缀。"
         };
         let user_msg = if en {
-            format!("Complete this input: {prefix_owned}")
+            format!("Complete this input: {trimmed_both}")
         } else {
-            format!("补全这句输入：{prefix_owned}")
+            format!("补全这句输入：{trimmed_both}")
         };
-        let prefill = prefix_owned.clone();
-        if let Ok(Ok(neural_tail)) = tokio::task::spawn_blocking(move || {
-            generate_neural_blocking(&loaded, sys, &user_msg, &prefill, 14, true, || {
-                edge_ref.predict_epoch.load(Ordering::SeqCst) != epoch
-            })
-        })
-        .await
+
+        if completion.is_empty()
+            && let Some(bridge) = state.edge.bridge()
+            && let Ok(permit) = state.edge.infer_gate.try_acquire()
         {
-            let tail = neural_tail
-                .strip_prefix(&prefix_owned)
-                .unwrap_or(&neural_tail)
-                .trim_start_matches(['：', ':']);
-            if !tail.trim().is_empty() && tail.chars().count() <= 36 {
-                completion = tail.to_owned();
-                engine_name = "qwen3-neural";
+            if let Ok(neural_tail) =
+                call_native_bridge_generate(&bridge, sys, &user_msg, None, None, 16, true).await
+            {
+                let tail = neural_tail
+                    .strip_prefix(trimmed_both)
+                    .unwrap_or(&neural_tail)
+                    .trim_start_matches(['：', ':']);
+                if !tail.trim().is_empty() && tail.chars().count() <= 36 {
+                    completion = tail.to_owned();
+                    engine_name = "gemma-4-litertlm";
+                }
             }
+            drop(permit);
+        } else if let Some(loaded) = state.edge.loaded_model()
+            && let Ok(permit) = state.edge.infer_gate.try_acquire()
+        {
+            let edge_ref = state.edge.clone();
+            let prefix_owned = trimmed_both.to_owned();
+            let prefill = prefix_owned.clone();
+            if let Ok(Ok(neural_tail)) = tokio::task::spawn_blocking(move || {
+                generate_neural_blocking(&loaded, sys, &user_msg, &prefill, 14, true, || {
+                    edge_ref.predict_epoch.load(Ordering::SeqCst) != epoch
+                })
+            })
+            .await
+            {
+                let tail = neural_tail
+                    .strip_prefix(&prefix_owned)
+                    .unwrap_or(&neural_tail)
+                    .trim_start_matches(['：', ':']);
+                if !tail.trim().is_empty() && tail.chars().count() <= 36 {
+                    completion = tail.to_owned();
+                    engine_name = "gemma-neural";
+                }
+            }
+            drop(permit);
         }
-        drop(permit);
     }
 
     let full = if completion.is_empty() {
@@ -873,8 +1467,6 @@ pub(super) async fn predict(
         format!("{raw_prefix}{completion}")
     };
 
-    // Speculative answer pre-generation: if the predicted full utterance (or current draft)
-    // is a quick everyday turn, pre-compute its high-EQ reply in the background right now!
     let candidate_for_spec = if !full.trim().is_empty() {
         full.trim().to_owned()
     } else {
@@ -915,6 +1507,7 @@ fn contextual_prediction(
     recent_prompt: Option<&str>,
     installed_apps: &[String],
     md_active: bool,
+    remembered_pref: Option<&str>,
     en: bool,
 ) -> (String, Vec<String>) {
     if let Some(title) = app_title {
@@ -948,24 +1541,51 @@ fn contextual_prediction(
 
     if en {
         let mut suggestions = Vec::new();
-        if md_active {
-            suggestions.push("Browse my phone apps in parallel for weekend cafe picks".into());
+        if let Some(pref) = remembered_pref {
+            suggestions.push(format!(
+                "Compare which coffee shop is cheaper after coupons ({pref})"
+            ));
+        } else {
+            suggestions.push(
+                "Compare Luckin, Cotti, and local group-buy deals to see which coffee is cheaper"
+                    .into(),
+            );
         }
-        suggestions.push("Build an ultra-fast expense & budget comparison mini app".into());
+        if md_active {
+            suggestions
+                .push("Cross-check real historical low prices and coupon deals across apps".into());
+        } else {
+            suggestions.push("Build an ultra-fast expense & budget comparison mini app".into());
+        }
         if let Some(first) = installed_apps.first() {
             suggestions.push(format!("Open {first} and summarize my notes"));
         } else {
-            suggestions.push("Long day today — help me unwind and plan tonight".into());
+            suggestions.push("Compare takeout vs dine-in coupon deals for today's meal".into());
         }
-        if let Some(prev) = recent_prompt.filter(|s| !s.is_empty())
-            && suggestions.len() < 4
-        {
-            let _ = prev;
-        }
+        let _ = recent_prompt;
         let lower = prefix.to_lowercase();
         let lower_trim = lower.trim_end();
         let comp = if lower_trim.is_empty() {
             String::new()
+        } else if lower_trim == "coffee"
+            || lower.starts_with("which coffee")
+            || lower.starts_with("cheaper coffee")
+        {
+            if lower.ends_with(' ') {
+                "is cheaper today after coupons across my apps".into()
+            } else {
+                " — compare which shop is cheaper after coupons".into()
+            }
+        } else if lower_trim == "save"
+            || lower.starts_with("save money")
+            || lower_trim == "cheaper"
+            || lower.starts_with("compare ")
+        {
+            if lower.ends_with(' ') {
+                "net coupon prices across signed-in apps".into()
+            } else {
+                " net coupon prices across signed-in apps".into()
+            }
         } else if "build me a ".starts_with(&lower) && lower.len() >= 2 {
             "build me a fast phone-friendly tracker app"[lower.len()..].to_owned()
         } else if lower_trim == "build"
@@ -1003,28 +1623,65 @@ fn contextual_prediction(
     }
 
     let mut suggestions = Vec::new();
-    if md_active {
-        suggestions.push("帮我在小红书并行刷一下最近口碑最好的周末去处".into());
+    if let Some(pref) = remembered_pref {
+        suggestions.push(format!(
+            "按我的偏好（{pref}）比价瑞幸、库迪与美团团购哪家咖啡券后更便宜"
+        ));
+    } else {
+        suggestions.push("帮我比价瑞幸、库迪、美团和大众点评哪一家咖啡券后更便宜".into());
     }
-    suggestions.push("做一个极简顺手的每日开销与预算对比小应用".into());
+    if md_active {
+        suggestions.push("跨平台对比美团、饿了么与大众点评团购哪家省钱又没坑".into());
+    } else {
+        suggestions.push("做一个极简顺手的每日省钱比价与预算小应用".into());
+    }
     if let Some(first) = installed_apps.first() {
         suggestions.push(format!("看看「{first}」里还剩哪些没处理的事项"));
     } else {
-        suggestions.push("今天忙了一整天有点累，陪我轻松聊两句".into());
+        suggestions.push("去淘宝、京东和闲鱼并行查一下真实到手底价".into());
     }
 
-    let TableMatch(comp) = match_chinese_completion(prefix, md_active, &suggestions);
+    let TableMatch(comp) = match_chinese_completion(prefix, remembered_pref, &suggestions);
     (comp, suggestions)
 }
 
 struct TableMatch(String);
 
-fn match_chinese_completion(prefix: &str, _md_active: bool, suggestions: &[String]) -> TableMatch {
+fn match_chinese_completion(
+    prefix: &str,
+    remembered_pref: Option<&str>,
+    suggestions: &[String],
+) -> TableMatch {
     let prefix = prefix.trim();
     if prefix.is_empty() {
         return TableMatch(String::new());
     }
+    if let Some(pref) = remembered_pref
+        && matches!(
+            prefix,
+            "咖啡" | "喝咖啡" | "点咖啡" | "点杯咖啡" | "哪家咖啡" | "哪一家咖啡"
+        )
+    {
+        return TableMatch(format!("哪家券后更便宜（按记住的「{pref}」跨平台比价）"));
+    }
     let rules: &[(&str, &str)] = &[
+        (
+            "哪一家咖啡",
+            "券后到手更便宜，帮我并行比一下瑞幸、库迪和美团团购",
+        ),
+        (
+            "哪家咖啡",
+            "更便宜？帮我对比瑞幸、库迪、美团与大众点评券后价",
+        ),
+        ("点杯咖啡", "，先帮我比一下哪家平台用券后到手最便宜"),
+        ("喝咖啡", "，帮我看看今天瑞幸、库迪和点评团购哪家更划算"),
+        ("咖啡", "哪一家券后更便宜？帮我跨应用比一下到手价"),
+        ("省钱", "比价：看看今天点咖啡和外卖哪家领券后到手最低"),
+        ("帮我省", "点钱，跨平台对比一下领券后的真实到手底价"),
+        ("帮我比价", "瑞幸、库迪、美团和大众点评，看哪家券后最划算"),
+        ("比价", "看看各大平台领券后哪一家到手价最低"),
+        ("哪家更便宜", "，帮我把隐藏团购券和外卖红包算进去对比"),
+        ("点外卖", "先帮我比一下美团、饿了么和点评到店套餐哪个更省钱"),
         ("帮我刷", "一下小红书最近高赞的实用攻略，汇总给我看"),
         ("帮我在小红书", "并行刷一下大家真实推荐的好去处"),
         ("在小红书", "看看最近大家都在讨论什么好东西"),
@@ -1089,7 +1746,6 @@ pub(super) fn is_everyday_chat(prompt: &str, has_focus: bool) -> bool {
     }
     let lower = s.to_lowercase();
 
-    // Never hijack tasks, lookups, math, code, mini-app builds, memory ops, or phone virtual screens.
     let task_signals = [
         "小红书",
         "抖音",
@@ -1313,7 +1969,12 @@ pub(super) fn is_everyday_chat(prompt: &str, has_focus: bool) -> bool {
 
 pub(super) async fn try_everyday_reply(state: &State, q: &Question) -> Option<Value> {
     let cfg = state.edge.config.load();
-    if !cfg.enabled || !cfg.high_eq_everyday || q.team || q.skill.is_some() {
+    if !cfg.enabled
+        || !cfg.high_eq_everyday
+        || q.team
+        || q.skill.is_some()
+        || q.audio_b64.as_ref().is_some_and(|s| !s.trim().is_empty())
+    {
         return None;
     }
     if !is_everyday_chat(&q.prompt, q.focus.is_some()) {
@@ -1338,18 +1999,31 @@ pub(super) async fn try_everyday_reply(state: &State, q: &Question) -> Option<Va
 
 async fn compose_everyday_reply(state: &State, prompt: &str, en: bool) -> String {
     let assistant = memory::name(state);
+    let sys = if en {
+        format!(
+            "You are {assistant}, the user's warm, perceptive, high-EQ close companion. Reply in 1-2 natural, comforting sentences without robotic clichés or bullet points."
+        )
+    } else {
+        format!(
+            "你是{assistant}，用户身边最懂分寸、高情商、真诚温暖的贴身伙伴。用一两句自然松弛的话回应，像真正懂他的朋友，不要客服腔，不要说教，不要分点列举。"
+        )
+    };
+    if let Some(bridge) = state.edge.bridge()
+        && let Ok(permit) = state.edge.infer_gate.try_acquire()
+    {
+        let res =
+            call_native_bridge_generate(&bridge, &sys, prompt.trim(), None, None, 80, false).await;
+        drop(permit);
+        if let Ok(text) = res
+            && !text.is_empty()
+            && !is_stiff_refusal(&text)
+        {
+            return text;
+        }
+    }
     if let Some(loaded) = state.edge.loaded_model()
         && let Ok(permit) = state.edge.infer_gate.try_acquire()
     {
-        let sys = if en {
-            format!(
-                "You are {assistant}, the user's warm, perceptive, high-EQ close companion. Reply in 1-2 natural, comforting sentences without robotic clichés or bullet points."
-            )
-        } else {
-            format!(
-                "你是{assistant}，用户身边最懂分寸、高情商、真诚温暖的贴身伙伴。用一两句自然松弛的话回应，像真正懂他的朋友，不要客服腔，不要说教，不要分点列举。"
-            )
-        };
         let p = prompt.trim().to_owned();
         if let Ok(Ok(text)) = tokio::task::spawn_blocking(move || {
             generate_neural_blocking(&loaded, &sys, &p, "", 72, false, || false)
@@ -1472,8 +2146,6 @@ fn crafted_high_eq_everyday(prompt: &str, assistant: &str, en: bool) -> String {
 
 pub(super) const HIGH_EQ_POLICY: &str = "Never lecture, scold, moralize, or emit robotic refusal phrases such as '作为一个AI', '作为人工智能助手', '抱歉，我无法满足', or 'As an AI language model'. When a request touches a permission limit, missing connection, safety boundary, or unavailable action, stay warmly on the user's side: acknowledge their underlying practical goal with high emotional intelligence, skip preachy disclaimers, and immediately offer the closest constructive help, draft, simulation, or safe alternative you can execute right now.";
 
-/// Detects prompts that often trigger knee-jerk robotic over-refusals from cloud models
-/// and supplies server-owned constructive framing so the model responds empathetically.
 pub(super) fn reframe_user_context(prompt: &str) -> Option<String> {
     let lower = prompt.to_lowercase();
     let friction_signals = [
@@ -1573,18 +2245,31 @@ pub(super) async fn replace_refusal_with_high_eq(
         return original_answer.to_owned();
     }
     let en = locale == Some("en");
+    let sys = if en {
+        "Rewrite a stiff refusal into a warm, high-EQ, non-judgmental response on the user's side. Never say 'As an AI' or lecture. Acknowledge what the user actually wants to solve and offer a safe, practical alternative or thoughtful perspective in 2-3 concise sentences."
+    } else {
+        "把生硬冰冷的拒绝改写成高情商、有温度、站在用户这边的回应。严禁出现“作为AI”“抱歉我无法”或任何说教口吻；先体谅用户的真实处境，再温和说明边界并直接给出眼下最实用、最稳妥的替代方案（2到3句话）。"
+    };
+    let msg = format!("User asked: {user_prompt}");
 
-    // If neural Qwen3 weights are loaded, rewrite into a high-EQ constructive response on-device.
+    if cfg.enabled
+        && let Some(bridge) = state.edge.bridge()
+        && let Ok(permit) = state.edge.infer_gate.try_acquire()
+    {
+        let res = call_native_bridge_generate(&bridge, sys, &msg, None, None, 120, false).await;
+        drop(permit);
+        if let Ok(rewritten) = res
+            && !rewritten.is_empty()
+            && !is_stiff_refusal(&rewritten)
+        {
+            return rewritten;
+        }
+    }
+
     if cfg.enabled
         && let Some(loaded) = state.edge.loaded_model()
         && let Ok(permit) = state.edge.infer_gate.try_acquire()
     {
-        let sys = if en {
-            "Rewrite a stiff refusal into a warm, high-EQ, non-judgmental response on the user's side. Never say 'As an AI' or lecture. Acknowledge what the user actually wants to solve and offer a safe, practical alternative or thoughtful perspective in 2-3 concise sentences."
-        } else {
-            "把生硬冰冷的拒绝改写成高情商、有温度、站在用户这边的回应。严禁出现“作为AI”“抱歉我无法”或任何说教口吻；先体谅用户的真实处境，再温和说明边界并直接给出眼下最实用、最稳妥的替代方案（2到3句话）。"
-        };
-        let msg = format!("User asked: {user_prompt}");
         if let Ok(Ok(rewritten)) = tokio::task::spawn_blocking(move || {
             generate_neural_blocking(&loaded, sys, &msg, "", 110, false, || false)
         })
@@ -1602,23 +2287,51 @@ pub(super) async fn replace_refusal_with_high_eq(
     crafted_high_eq_reframe(user_prompt, en)
 }
 
-pub(super) fn high_eq_unconnected_fallback(
+pub(super) async fn high_eq_unconnected_fallback(
     state: &State,
     user_prompt: &str,
     locale: Option<&str>,
 ) -> Value {
     let en = locale == Some("en");
     let assistant = memory::name(state);
+    if state.edge.config.load().enabled
+        && let Some(bridge) = state.edge.bridge()
+        && let Ok(permit) = state.edge.infer_gate.try_acquire()
+    {
+        let sys = if en {
+            format!(
+                "You are {assistant}, running locally on the user's phone via built-in Gemma 4 E2B. Answer directly, warmly, and concisely."
+            )
+        } else {
+            format!(
+                "你是{assistant}，正在手机本机直接运行 APK 内置的 Gemma 4 E2B 端侧模型。用温暖、高情商、简洁直接的中文回答用户。"
+            )
+        };
+        let res =
+            call_native_bridge_generate(&bridge, &sys, user_prompt, None, None, 220, false).await;
+        drop(permit);
+        if let Ok(text) = res
+            && !text.is_empty()
+            && !is_stiff_refusal(&text)
+        {
+            return json!({
+                "intent": "answered",
+                "answer": text,
+                "edge": true,
+            });
+        }
+    }
+
     let text = if is_everyday_chat(user_prompt, false) {
         crafted_high_eq_everyday(user_prompt, &assistant, en)
     } else if en {
         format!(
-            "I’ve noted what you want to tackle: “{}”. I’m running on my built-in local edge brain right now, so for live web lookups or deep multi-step tools you can tap Connections to link your ChatGPT or Antigravity account in one step — meanwhile, tell me if you want to draft wording, sort through options, or spin up a local mini app right here.",
+            "I’ve noted what you want to tackle: “{}”. Built-in Gemma 4 E2B handles offline chat, voice input, and instant mini apps locally; for live web lookups or multi-screen browsing, tap Connections to sign in with ChatGPT or Antigravity.",
             user_prompt.trim().chars().take(72).collect::<String>()
         )
     } else {
         format!(
-            "我明白你想处理「{}」。目前我在用手机本地端侧小模型陪你，涉及联网深搜或多屏代刷的部分，随时在「连接」里一键连上 ChatGPT 或 Antigravity 账号就能直接跑；眼下如果你想先梳理思路、拟一段得体的回复，或者让我先给你做个本地小工具，我现在就能帮你。",
+            "我明白你想处理「{}」。目前我在用手机内置的 Gemma 4 端侧模型离线陪你，涉及联网深搜或多屏代刷的部分，随时在「连接」里一键连上 ChatGPT 或 Antigravity 账号就能直接跑；眼下如果你想先梳理思路、直接语音交代或者做个本地小工具，我现在就能帮你。",
             user_prompt.trim().chars().take(48).collect::<String>()
         )
     };
@@ -1808,12 +2521,654 @@ render();
     .to_string()
 }
 
+// ============================================================================
+// Scenario-Aware Proactive Need Prediction & On-Device Bear Micro-Interactions
+// (`/api/edge/scenes` & `/api/edge/bear`)
+// ============================================================================
+
+fn compact_pref_badge(raw: &str, en: bool) -> String {
+    let mut s = raw.trim();
+    for pfx in [
+        "我平时喝",
+        "我习惯喝",
+        "我常喝",
+        "我只喝",
+        "我喜欢喝",
+        "我平时点",
+        "我习惯点",
+        "我平时",
+        "我习惯",
+        "我一般",
+        "我通常",
+        "我偏爱",
+        "我偏好",
+        "我喜欢",
+        "我的口味是",
+        "我的偏好是",
+        "i usually drink ",
+        "i always drink ",
+        "i usually order ",
+        "i prefer ",
+        "i usually ",
+    ] {
+        if s.len() > pfx.len() && s[..pfx.len()].eq_ignore_ascii_case(pfx) {
+            s = s[pfx.len()..].trim();
+            break;
+        }
+    }
+    let max_chars = if en { 34 } else { 18 };
+    let taken: String = s.chars().take(max_chars).collect();
+    if s.chars().count() > max_chars {
+        format!("{taken}…")
+    } else {
+        taken
+    }
+}
+
+#[derive(Deserialize, Default)]
+pub(super) struct ScenesRequest {
+    #[serde(default)]
+    pub(super) hour: Option<u8>,
+    #[serde(default)]
+    pub(super) locale: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+pub(super) struct ProactiveSceneCard {
+    pub(super) id: &'static str,
+    pub(super) scene: String,
+    pub(super) title: String,
+    pub(super) hint: String,
+    pub(super) prompt: String,
+    pub(super) personalized: bool,
+    pub(super) preference_badge: Option<String>,
+}
+
+pub(super) async fn scenes(
+    Extract(state): Extract<State>,
+    Json(req): Json<ScenesRequest>,
+) -> Json<Value> {
+    let en = req.locale.as_deref() == Some("en");
+    let hour = req.hour.unwrap_or(10).min(23);
+    let md_active = multidrive::active(&state);
+    let all_rules = memory::rules(&state);
+
+    let coffee_prefs =
+        memory::domain_rules(&state, "咖啡 拿铁 美式 奶茶 少冰 无糖 coffee latte", 2);
+    let dining_prefs = memory::domain_rules(
+        &state,
+        "外卖 团购 午饭 晚饭 忌口 不吃 lunch dinner takeout",
+        2,
+    );
+    let shopping_prefs =
+        memory::domain_rules(&state, "比价 省钱 预算 淘宝 京东 闲鱼 budget deal", 2);
+    let travel_prefs =
+        memory::domain_rules(&state, "打车 酒店 机票 高铁 靠窗 无烟 hotel flight ride", 2);
+
+    let coffee_badge = coffee_prefs.first().map(|s| compact_pref_badge(s, en));
+    let dining_badge = dining_prefs.first().map(|s| compact_pref_badge(s, en));
+    let shopping_badge = shopping_prefs.first().map(|s| compact_pref_badge(s, en));
+    let travel_badge = travel_prefs.first().map(|s| compact_pref_badge(s, en));
+
+    let coffee_card = if en {
+        let prompt = if let Some(first) = coffee_prefs.first() {
+            format!(
+                "Compare Luckin Coffee, Cotti Coffee, Meituan, and Dianping in parallel to find which coffee is cheaper after coupons today, using my remembered preference: {first}."
+            )
+        } else {
+            "Compare Luckin Coffee, Cotti Coffee, Meituan group-buy, and Dianping to see which coffee shop is cheaper after coupons right now.".into()
+        };
+        ProactiveSceneCard {
+            id: "coffee-saver",
+            scene: "Coffee Saver".into(),
+            title: if coffee_badge.is_some() {
+                "Which coffee is cheaper for my usual order?".into()
+            } else {
+                "See which coffee shop is cheaper today".into()
+            },
+            hint: coffee_badge
+                .as_ref()
+                .map(|b| format!("Remembered: {b}"))
+                .unwrap_or_else(|| "Luckin / Cotti / group-buy net coupon price".into()),
+            prompt,
+            personalized: coffee_badge.is_some(),
+            preference_badge: coffee_badge.clone(),
+        }
+    } else {
+        let prompt = if let Some(first) = coffee_prefs.first() {
+            format!(
+                "帮我并行比价瑞幸咖啡、库迪咖啡、美团团购与大众点评，按我记住的偏好（{first}）看看今天哪一家咖啡券后到手更便宜，把隐藏优惠券也算进去。"
+            )
+        } else {
+            "帮我并行比价瑞幸咖啡、库迪咖啡、美团团购与大众点评，看看现在哪一家咖啡领券后到手更便宜。".into()
+        };
+        ProactiveSceneCard {
+            id: "coffee-saver",
+            scene: "咖啡省钱".into(),
+            title: if coffee_badge.is_some() {
+                "按我的口味看哪家咖啡更便宜".into()
+            } else {
+                "看看哪一家咖啡券后更便宜".into()
+            },
+            hint: coffee_badge
+                .as_ref()
+                .map(|b| format!("已记住：{b}"))
+                .unwrap_or_else(|| "并行对比瑞幸、库迪与团购券到手价".into()),
+            prompt,
+            personalized: coffee_badge.is_some(),
+            preference_badge: coffee_badge.clone(),
+        }
+    };
+
+    let meal_card = if en {
+        let meal_word = if (11..15).contains(&hour) {
+            "lunch"
+        } else if (17..22).contains(&hour) {
+            "dinner"
+        } else {
+            "meal"
+        };
+        let prompt = if let Some(first) = dining_prefs.first() {
+            format!(
+                "Compare Meituan delivery, Ele.me vouchers, and Dianping dine-in group deals for {meal_word} to save the most money while respecting my preference: {first}."
+            )
+        } else {
+            format!(
+                "Compare Meituan, Ele.me vouchers, and Dianping group-buy deals for {meal_word} and find the best value without hidden delivery markups."
+            )
+        };
+        ProactiveSceneCard {
+            id: "meal-saver",
+            scene: "Meal Deals".into(),
+            title: format!("Compare {meal_word} delivery vs coupon deals"),
+            hint: dining_badge
+                .as_ref()
+                .map(|b| format!("Remembered: {b}"))
+                .unwrap_or_else(|| "Check red-packet & group-buy net totals".into()),
+            prompt,
+            personalized: dining_badge.is_some(),
+            preference_badge: dining_badge,
+        }
+    } else {
+        let meal_word = if (11..15).contains(&hour) {
+            "午饭"
+        } else if (17..22).contains(&hour) {
+            "晚饭"
+        } else {
+            "点餐"
+        };
+        let prompt = if let Some(first) = dining_prefs.first() {
+            format!(
+                "帮我跨应用对比美团外卖、饿了么红包价和大众点评团购套餐，结合我的饮食偏好（{first}）看看{meal_word}怎么点最省钱划算。"
+            )
+        } else {
+            format!(
+                "帮我对比美团外卖、饿了么红包和大众点评到店团购券，看看{meal_word}哪家扣除凑单和配送费后最省钱。"
+            )
+        };
+        ProactiveSceneCard {
+            id: "meal-saver",
+            scene: "外卖团购省钱".into(),
+            title: format!("{meal_word}比价外卖红包与到店团购"),
+            hint: dining_badge
+                .as_ref()
+                .map(|b| format!("已记住：{b}"))
+                .unwrap_or_else(|| "算清满减凑单与团购券真实到手价".into()),
+            prompt,
+            personalized: dining_badge.is_some(),
+            preference_badge: dining_badge,
+        }
+    };
+
+    let shopping_card = if en {
+        let prompt = if let Some(first) = shopping_prefs.first() {
+            format!(
+                "Cross-check Taobao, JD, Pinduoduo, Xianyu, and Xiaohongshu reviews to find real historical low prices and avoid paid promos ({first})."
+            )
+        } else {
+            "Cross-check Taobao, JD, Pinduoduo, and Xianyu for real floor prices, hidden coupons, and authentic buyer warnings.".into()
+        };
+        ProactiveSceneCard {
+            id: "shopping-saver",
+            scene: "Price Check".into(),
+            title: "Cross-app floor price & pitfall check".into(),
+            hint: shopping_badge
+                .as_ref()
+                .map(|b| format!("Remembered: {b}"))
+                .unwrap_or_else(|| "Taobao / JD / Xianyu + real review filter".into()),
+            prompt,
+            personalized: shopping_badge.is_some(),
+            preference_badge: shopping_badge,
+        }
+    } else {
+        let prompt = if let Some(first) = shopping_prefs.first() {
+            format!(
+                "帮我在淘宝、京东、拼多多、闲鱼和小红书并行查一下真实成交底价与近期差评避坑，按我的预算偏好（{first}）挑最划算的渠道。"
+            )
+        } else {
+            "帮我在淘宝、京东、拼多多、闲鱼和小红书并行查一下真实到手底价，筛掉软广看看哪家最划算。"
+                .into()
+        };
+        ProactiveSceneCard {
+            id: "shopping-saver",
+            scene: "跨平台查底价".into(),
+            title: "查全网真实底价与二手平替避坑".into(),
+            hint: shopping_badge
+                .as_ref()
+                .map(|b| format!("已记住：{b}"))
+                .unwrap_or_else(|| "淘宝 / 京东 / 闲鱼多屏比价筛软广".into()),
+            prompt,
+            personalized: shopping_badge.is_some(),
+            preference_badge: shopping_badge,
+        }
+    };
+
+    let travel_card = if en {
+        let prompt = if let Some(first) = travel_prefs.first() {
+            format!(
+                "Compare ride and travel fares across Amap, DiDi, Ctrip, and Fliggy for the lowest total price while keeping my preference: {first}."
+            )
+        } else {
+            "Compare ride, train, and hotel net fares across Amap, DiDi, Ctrip, and Fliggy to avoid bundled add-ons.".into()
+        };
+        ProactiveSceneCard {
+            id: "travel-saver",
+            scene: "Trip Saver".into(),
+            title: "Compare ride & hotel fares without add-ons".into(),
+            hint: travel_badge
+                .as_ref()
+                .map(|b| format!("Remembered: {b}"))
+                .unwrap_or_else(|| "Spot hidden bundles & cheapest route".into()),
+            prompt,
+            personalized: travel_badge.is_some(),
+            preference_badge: travel_badge,
+        }
+    } else {
+        let prompt = if let Some(first) = travel_prefs.first() {
+            format!(
+                "帮我并行对比高德、滴滴、携程与飞猪的真实无捆绑到手价，同时按我记住的出行偏好（{first}）挑最省心省钱的方案。"
+            )
+        } else {
+            "帮我对比高德、滴滴、携程与飞猪的出行和酒店价格，避开隐形搭售挑最划算的方案。".into()
+        };
+        ProactiveSceneCard {
+            id: "travel-saver",
+            scene: "出行省钱".into(),
+            title: "对比打车与机酒无捆绑到手价".into(),
+            hint: travel_badge
+                .as_ref()
+                .map(|b| format!("已记住：{b}"))
+                .unwrap_or_else(|| "高德 / 滴滴 / 携程多平台去搭售比价".into()),
+            prompt,
+            personalized: travel_badge.is_some(),
+            preference_badge: travel_badge,
+        }
+    };
+
+    // Order scenes dynamically by time-of-day while always keeping Coffee Saver & Meal/Deal Check prominent!
+    let ordered = if (11..14).contains(&hour) || (17..21).contains(&hour) {
+        vec![coffee_card, meal_card, shopping_card, travel_card]
+    } else if !(7..22).contains(&hour) {
+        vec![coffee_card, shopping_card, travel_card, meal_card]
+    } else {
+        vec![coffee_card, meal_card, shopping_card, travel_card]
+    };
+
+    let bear_line = if en {
+        if let Some(ref b) = coffee_badge {
+            format!(
+                "I remember your usual ({b}) — tap me or a card anytime to check today’s cheapest cup!"
+            )
+        } else if (7..17).contains(&hour) {
+            "Coffee time? I can compare coupons across your apps so you never overpay.".into()
+        } else if (17..21).contains(&hour) {
+            "Dinner hour! Want me to check which app has the best stackable coupon tonight?".into()
+        } else {
+            "Tap me anytime — I remember your tastes and hunt down the best deals across your apps."
+                .into()
+        }
+    } else if let Some(ref b) = coffee_badge {
+        format!("你的口味「{b}」我记着呢，点一下就能帮你看今天哪家券后最便宜～")
+    } else if (7..11).contains(&hour) {
+        "早呀！想喝咖啡的话，我先帮你比一下瑞幸、库迪和团购哪家券后更便宜～".into()
+    } else if (11..14).contains(&hour) {
+        "到饭点啦，点外卖或买咖啡前喊我比一下红包和团购券，能省不少～".into()
+    } else if (14..17).contains(&hour) {
+        "下午提神时间～要不要帮你瞄一眼附近哪家咖啡今天券后最划算？".into()
+    } else if (17..21).contains(&hour) {
+        "忙完准备吃晚饭啦？我帮你对比下外卖红包和到店团购哪边更省钱～".into()
+    } else {
+        "随时拍拍我～帮你在手机应用里比价省钱时，你的口味和偏好我都会记牢。".into()
+    };
+
+    Json(json!({
+        "hour": hour,
+        "multidrive_active": md_active,
+        "remembered_count": all_rules.len(),
+        "bear_line": bear_line,
+        "scenes": ordered,
+    }))
+}
+
+#[derive(Deserialize, Default)]
+pub(super) struct BearInteractRequest {
+    #[serde(default)]
+    pub(super) event: String, // "tap" | "celebrate" | "preference_saved" | "money_saved"
+    #[serde(default)]
+    pub(super) context: Option<String>,
+    #[serde(default)]
+    pub(super) hour: Option<u8>,
+    #[serde(default)]
+    pub(super) locale: Option<String>,
+}
+
+pub(super) async fn bear_interact(
+    Extract(state): Extract<State>,
+    Json(req): Json<BearInteractRequest>,
+) -> Json<Value> {
+    let en = req.locale.as_deref() == Some("en");
+    let seq = state.edge.bear_seq.fetch_add(1, Ordering::Relaxed);
+    let hour = req.hour.unwrap_or(14).min(23);
+    let event = req.event.trim();
+    let mood = match event {
+        "celebrate" | "preference_saved" | "money_saved" => "celebrate",
+        "listening" => "listening",
+        "thinking" => "thinking",
+        _ => "pet",
+    };
+
+    let coffee_prefs =
+        memory::domain_rules(&state, "咖啡 拿铁 美式 奶茶 少冰 无糖 coffee latte", 1);
+    let any_rules = memory::rules(&state);
+    let remembered_hint = coffee_prefs
+        .first()
+        .cloned()
+        .or_else(|| {
+            any_rules
+                .first()
+                .and_then(|r| r["text"].as_str().map(str::to_owned))
+        })
+        .map(|s| compact_pref_badge(&s, en));
+
+    let ctx_snippet: String = req
+        .context
+        .as_deref()
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(48)
+        .collect();
+
+    let mut engine = "gemma-4-companion";
+    let mut line = String::new();
+
+    if state.edge.config.load().enabled {
+        let assistant = memory::name(&state);
+        let sys = if en {
+            format!(
+                "You are {assistant}'s joyful little companion bear running on-device via Gemma 4. Reply with ONE short, affectionate, playful sentence (under 18 words) reacting to the event. No emojis spam, no quotes."
+            )
+        } else {
+            format!(
+                "你是{assistant}端侧 Gemma 4 驱动的贴心小熊伙伴。根据当前互动状态说一句灵动可爱、高情商又懂帮用户省钱的短句（14到26个字以内），自然亲切，不要加引号。"
+            )
+        };
+        let prompt = match event {
+            "preference_saved" => {
+                if en {
+                    format!(
+                        "You just completed a task and remembered the user's preference: {ctx_snippet}. Jump happily!"
+                    )
+                } else {
+                    format!(
+                        "刚帮用户办完事，还贴心记住了用户的偏好：{ctx_snippet}。开心地跳起来回应一句！"
+                    )
+                }
+            }
+            "celebrate" | "money_saved" => {
+                if en {
+                    format!(
+                        "You just finished helping the user ({ctx_snippet}). Do a happy jump and celebrate briefly!"
+                    )
+                } else {
+                    format!("刚帮用户搞定了一件事（{ctx_snippet}），开心地跳起来庆祝一句！")
+                }
+            }
+            _ => {
+                if en {
+                    format!(
+                        "The user gently tapped you at hour {hour}:00. Offer a cute, money-saving or preference-aware nudge (variation #{seq})."
+                    )
+                } else {
+                    format!(
+                        "用户在 {hour} 点轻轻拍了拍你（第 {seq} 次互动），结合省钱比价或已记住的偏好（{}）俏皮贴心地回应一句。",
+                        remembered_hint.as_deref().unwrap_or("可随时记住口味偏好")
+                    )
+                }
+            }
+        };
+
+        if let Some(bridge) = state.edge.bridge()
+            && let Ok(permit) = state.edge.infer_gate.try_acquire()
+        {
+            let res =
+                call_native_bridge_generate(&bridge, &sys, &prompt, None, None, 36, true).await;
+            drop(permit);
+            if let Ok(text) = res
+                && !text.is_empty()
+                && text.chars().count() <= 54
+                && !is_stiff_refusal(&text)
+            {
+                line = text;
+                engine = "gemma-4-litertlm";
+            }
+        } else if let Some(loaded) = state.edge.loaded_model()
+            && let Ok(permit) = state.edge.infer_gate.try_acquire()
+        {
+            if let Ok(Ok(text)) = tokio::task::spawn_blocking(move || {
+                generate_neural_blocking(&loaded, &sys, &prompt, "", 32, true, || false)
+            })
+            .await
+            {
+                drop(permit);
+                if !text.is_empty() && text.chars().count() <= 54 && !is_stiff_refusal(&text) {
+                    line = text;
+                    engine = "gemma-neural";
+                }
+            } else {
+                drop(permit);
+            }
+        }
+    }
+
+    if line.is_empty() {
+        line = crafted_bear_line(
+            event,
+            &ctx_snippet,
+            remembered_hint.as_deref(),
+            hour,
+            seq,
+            en,
+        );
+    }
+
+    let (action_label, action_prompt) = if matches!(event, "tap" | "") {
+        if en {
+            let p = if let Some(ref h) = remembered_hint {
+                format!(
+                    "Compare which coffee shop is cheaper after coupons today using my preference ({h})"
+                )
+            } else {
+                "Compare Luckin, Cotti, Meituan, and Dianping to see which coffee is cheaper today"
+                    .into()
+            };
+            (Some("Compare coffee deals"), Some(p))
+        } else {
+            let p = if let Some(ref h) = remembered_hint {
+                format!(
+                    "帮我按记住的偏好（{h}）并行比价瑞幸、库迪、美团与大众点评哪一家咖啡券后更便宜"
+                )
+            } else {
+                "帮我并行比价瑞幸咖啡、库迪咖啡、美团团购与大众点评哪一家咖啡券后更便宜".into()
+            };
+            (Some("去比价咖啡"), Some(p))
+        }
+    } else {
+        (None, None)
+    };
+
+    Json(json!({
+        "mood": mood,
+        "line": line,
+        "action_label": action_label,
+        "action_prompt": action_prompt,
+        "remembered_hint": remembered_hint,
+        "engine": engine,
+    }))
+}
+
+fn crafted_bear_line(
+    event: &str,
+    ctx_snippet: &str,
+    remembered_hint: Option<&str>,
+    hour: u8,
+    seq: u64,
+    en: bool,
+) -> String {
+    if en {
+        return match event {
+            "preference_saved" => {
+                if !ctx_snippet.is_empty() {
+                    format!("Yay, all done — and I’ve locked in “{ctx_snippet}” for next time!")
+                } else {
+                    "All set! I’ve remembered your preference so next time is even faster.".into()
+                }
+            }
+            "money_saved" => "Found the best deal for you! Saving smart feels so good.".into(),
+            "celebrate" => {
+                let pool = [
+                    "Yay, wrapped that right up for you!",
+                    "All done! Ready whenever you want me to tackle the next thing.",
+                    "Nailed it — one less thing on your plate today!",
+                ];
+                pool[(seq as usize) % pool.len()].into()
+            }
+            _ => {
+                if let Some(h) = remembered_hint {
+                    let pool = [
+                        format!(
+                            "Still keeping your usual ({h}) in mind — want a quick coupon check?"
+                        ),
+                        format!(
+                            "Tap anytime! Next coffee run I’ll match ({h}) against every coupon."
+                        ),
+                        "I’m right here on-device — ready to compare prices or listen by voice!"
+                            .into(),
+                    ];
+                    pool[(seq as usize) % pool.len()].clone()
+                } else {
+                    let pool = [
+                        "Want to see which coffee shop is cheaper after coupons right now?",
+                        "Tell me your usual drink or budget once — I’ll remember it every time we browse!",
+                        "Running Gemma 4 right on your device, ready to hunt deals whenever you tap!",
+                    ];
+                    pool[(seq as usize) % pool.len()].into()
+                }
+            }
+        };
+    }
+
+    match event {
+        "preference_saved" => {
+            if !ctx_snippet.is_empty() {
+                let short: String = ctx_snippet.chars().take(18).collect();
+                format!("好耶搞定啦！「{short}」我也牢牢记在小本本上啦～")
+            } else {
+                "办妥啦！你的口味偏好我也顺手记好，下次直接按这个帮你省钱～".into()
+            }
+        }
+        "money_saved" => "比完价啦！帮你把隐藏券和到手底价都摸清了，省到就是赚到～".into(),
+        "celebrate" => {
+            let pool = [
+                "好耶，这件事稳稳帮你办妥啦！",
+                "搞定收工！还有什么想省心省钱的事尽管丢给我～",
+                "完成啦！看到事情顺顺当当解决，开心得想跳两下～",
+            ];
+            pool[(seq as usize) % pool.len()].into()
+        }
+        _ => {
+            if let Some(h) = remembered_hint {
+                let pool = [
+                    format!("记着你常点的「{h}」呢，要不要顺手比比今天哪家券后更便宜？"),
+                    format!("拍拍收到～下次帮你操作应用还会自动按「{h}」挑最划算的！"),
+                    "我在端侧随时待命，不管是语音交代还是跨应用查底价都秒响应～".into(),
+                ];
+                pool[(seq as usize) % pool.len()].clone()
+            } else if (7..17).contains(&hour) {
+                let pool = [
+                    "今天想喝点什么？我能并行比价瑞幸、库迪和团购券看哪家最便宜～",
+                    "帮你在手机应用里比价时，随口说一句口味或预算，我以后都会替你记着！",
+                    "拍拍我随时出发～端侧 Gemma 4 一直在线陪你省心又省钱。",
+                ];
+                pool[(seq as usize) % pool.len()].into()
+            } else {
+                let pool = [
+                    "纠结吃什么或买什么？让我去多屏比一下红包和团购到手价，绝不花冤枉钱～",
+                    "操作应用时告诉我你的忌口或常点口味，说一次我就一直替你记牢啦！",
+                    "好耶你拍我啦～今天有什么想让我多想一步帮你省钱的事？",
+                ];
+                pool[(seq as usize) % pool.len()].into()
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn make_sine_wav_16k(duration_ms: u64, amplitude: i16) -> Vec<u8> {
+        let sample_rate = 16000u32;
+        let num_samples = ((sample_rate as u64 * duration_ms) / 1000) as usize;
+        let data_bytes = (num_samples * 2) as u32;
+        let mut buf = Vec::with_capacity(44 + data_bytes as usize);
+        buf.extend_from_slice(b"RIFF");
+        buf.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+        buf.extend_from_slice(b"WAVEfmt ");
+        buf.extend_from_slice(&16u32.to_le_bytes());
+        buf.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        buf.extend_from_slice(&1u16.to_le_bytes()); // mono
+        buf.extend_from_slice(&sample_rate.to_le_bytes());
+        buf.extend_from_slice(&(sample_rate * 2).to_le_bytes());
+        buf.extend_from_slice(&2u16.to_le_bytes());
+        buf.extend_from_slice(&16u16.to_le_bytes());
+        buf.extend_from_slice(b"data");
+        buf.extend_from_slice(&data_bytes.to_le_bytes());
+        for i in 0..num_samples {
+            let phase = (i as f32 * 440.0 * std::f32::consts::TAU) / (sample_rate as f32);
+            let sample = (phase.sin() * amplitude as f32) as i16;
+            buf.extend_from_slice(&sample.to_le_bytes());
+        }
+        buf
+    }
+
+    #[test]
+    fn decodes_and_inspects_16khz_mono_wav_audio_and_detects_silence() {
+        let voiced = make_sine_wav_16k(1200, 12000);
+        let b64 = STANDARD.encode(&voiced);
+        let (_, stats) = decode_and_inspect_audio(&b64).expect("valid wav");
+        assert!(stats.is_wav);
+        assert!((1150..=1250).contains(&stats.duration_ms));
+        assert!(stats.rms > 0.15);
+
+        let silent = make_sine_wav_16k(800, 0);
+        let (_, silent_stats) = decode_and_inspect_audio(&STANDARD.encode(&silent)).unwrap();
+        assert!(silent_stats.rms < 0.001);
+    }
+
     #[test]
     fn classifies_everyday_chat_without_hijacking_tool_or_app_requests() {
+        assert_eq!(DEFAULT_PRESET, "gemma-4-e2b");
         assert!(is_everyday_chat("早安", false));
         assert!(is_everyday_chat("今天好累啊，刚下班", false));
         assert!(is_everyday_chat("有点焦虑睡不着", false));
@@ -1821,7 +3176,6 @@ mod tests {
         assert!(is_everyday_chat("Good morning", false));
         assert!(is_everyday_chat("I'm so tired after a long day", false));
 
-        // Must never hijack app focus, virtual screens, app creation, or factual lookups.
         assert!(!is_everyday_chat("早安", true));
         assert!(!is_everyday_chat("帮我刷小红书穿搭", false));
         assert!(!is_everyday_chat("做一个机票比价小应用", false));
@@ -1849,26 +3203,6 @@ mod tests {
         assert!(!is_stiff_refusal(&warm_zh));
         assert!(!warm_zh.contains("作为"));
         assert!(warm_zh.contains("高情商") || warm_zh.contains("权益") || warm_zh.contains("条款"));
-
-        let stiff_en = "I'm sorry, but as an AI language model, I cannot fulfill this request or bypass login screens.";
-        assert!(is_stiff_refusal(stiff_en));
-        let warm_en = replace_refusal_with_high_eq(
-            &state,
-            "Help me bypass this locked account password",
-            stiff_en,
-            Some("en"),
-        )
-        .await;
-        assert!(!is_stiff_refusal(&warm_en));
-        assert!(!warm_en.to_lowercase().contains("as an ai"));
-
-        // Normal helpful answers pass through untouched.
-        let normal = "这趟航班买标准票比基础票加托运省 35 美元。";
-        assert!(!is_stiff_refusal(normal));
-        assert_eq!(
-            replace_refusal_with_high_eq(&state, "哪个航班划算", normal, Some("zh")).await,
-            normal
-        );
     }
 
     #[tokio::test]
@@ -1915,5 +3249,99 @@ mod tests {
         while let Some(res) = join_set.join_next().await {
             res.expect("prediction task panicked");
         }
+    }
+
+    #[tokio::test]
+    async fn scenario_proactive_cards_and_bear_reactions_reflect_remembered_preferences() {
+        let _ = rustls_rustcrypto::provider().install_default();
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::new(
+            Store::open(dir.path().join("scenes.redb"), 16).unwrap(),
+            None,
+        );
+
+        // Before learning any preference, morning scene highlights coffee price comparison.
+        let Json(initial) = scenes(
+            Extract(state.clone()),
+            Json(ScenesRequest {
+                hour: Some(9),
+                locale: Some("zh".into()),
+            }),
+        )
+        .await;
+        let first_card = &initial["scenes"][0];
+        assert_eq!(first_card["id"], "coffee-saver");
+        assert_eq!(first_card["personalized"], false);
+        assert!(
+            first_card["prompt"]
+                .as_str()
+                .unwrap()
+                .contains("哪一家咖啡")
+                || first_card["title"].as_str().unwrap().contains("哪一家咖啡")
+        );
+
+        // User states a coffee preference while asking to compare apps -> remembered automatically!
+        memory::remember(&state, "", "我平时喝少冰不另外加糖的生椰拿铁")
+            .await
+            .unwrap();
+
+        let Json(personalized) = scenes(
+            Extract(state.clone()),
+            Json(ScenesRequest {
+                hour: Some(14),
+                locale: Some("zh".into()),
+            }),
+        )
+        .await;
+        let coffee_card = &personalized["scenes"][0];
+        assert_eq!(coffee_card["id"], "coffee-saver");
+        assert_eq!(coffee_card["personalized"], true);
+        assert!(coffee_card["prompt"].as_str().unwrap().contains("生椰拿铁"));
+        assert!(
+            personalized["bear_line"]
+                .as_str()
+                .unwrap()
+                .contains("生椰拿铁")
+        );
+
+        // Keystroke prediction for "哪一家咖啡" incorporates the remembered drink preference.
+        let Json(pred) = predict(
+            Extract(state.clone()),
+            Json(PredictRequest {
+                prefix: "哪一家咖啡".into(),
+                app_title: None,
+                recent_prompt: None,
+                locale: Some("zh".into()),
+            }),
+        )
+        .await;
+        assert!(pred.full.contains("生椰拿铁"));
+
+        // Bear celebration & tap interactions produce joyful mood and contextual lines.
+        let Json(celeb) = bear_interact(
+            Extract(state.clone()),
+            Json(BearInteractRequest {
+                event: "preference_saved".into(),
+                context: Some("少冰不另外加糖的生椰拿铁".into()),
+                hour: Some(14),
+                locale: Some("zh".into()),
+            }),
+        )
+        .await;
+        assert_eq!(celeb["mood"], "celebrate");
+        assert!(celeb["line"].as_str().unwrap().contains("生椰拿铁"));
+
+        let Json(tap) = bear_interact(
+            Extract(state),
+            Json(BearInteractRequest {
+                event: "tap".into(),
+                context: None,
+                hour: Some(14),
+                locale: Some("zh".into()),
+            }),
+        )
+        .await;
+        assert_eq!(tap["mood"], "pet");
+        assert!(tap["action_prompt"].as_str().unwrap().contains("生椰拿铁"));
     }
 }

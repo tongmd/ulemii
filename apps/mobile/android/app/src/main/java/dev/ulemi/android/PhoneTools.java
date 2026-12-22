@@ -22,6 +22,7 @@ final class PhoneTools {
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(
         1, 1, 20, TimeUnit.SECONDS, new ArrayBlockingQueue<>(16));
     private Reply permissionReply;
+    private Reply pendingAudioReply;
     private volatile int generation;
     // Request codes are activity-wide. Do not reuse a detached session's code
     // if the user opens another workspace before a recognizer returns.
@@ -40,6 +41,8 @@ final class PhoneTools {
     void detach() {
         generation++;
         permissionReply = null;
+        pendingAudioReply = null;
+        GemmaEdgeEngine.cancelRecording();
         clearVoice();
         worker.getQueue().clear();
     }
@@ -85,6 +88,8 @@ final class PhoneTools {
                 .put("biometricEnabled", activity.biometricEnabled())
                 .put("nativeLink", true)
                 .put("contacts", access(ContactsContract.AUTHORITY, READ_CONTACTS))
+                .put("microphone", activity.phonePermissions.status(RECORD_AUDIO))
+                .put("directAudio", true)
                 .put("sms", supports(Intent.ACTION_SENDTO, "smsto:"))
                 .put("maps", supports(Intent.ACTION_VIEW, "geo:0,0?q=map"))
                 .put("reminders", !"unavailable".equals(cal)));
@@ -100,6 +105,7 @@ final class PhoneTools {
             switch (scopes.getString(i)) {
                 case "calendar" -> { requested.add(READ_CALENDAR); requested.add(WRITE_CALENDAR); }
                 case "contacts" -> requested.add(READ_CONTACTS);
+                case "microphone" -> requested.add(RECORD_AUDIO);
                 default -> throw new IllegalArgumentException();
             }
         }
@@ -116,10 +122,55 @@ final class PhoneTools {
     }
 
     void permissionsResult() {
+        if (pendingAudioReply != null) {
+            Reply audioReply = pendingAudioReply;
+            pendingAudioReply = null;
+            if (activity.checkSelfPermission(RECORD_AUDIO)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                startAudioCapture(audioReply);
+            } else {
+                audioReply.fail(R.string.phone_permission);
+            }
+            return;
+        }
         if (permissionReply == null) return;
         Reply reply = permissionReply;
         permissionReply = null;
         status(reply);
+    }
+
+    private void startAudioCapture(Reply reply) {
+        try {
+            GemmaEdgeEngine.startRecording();
+            reply.ok(new JSONObject().put("recording", true));
+        } catch (java.io.IOException | JSONException | RuntimeException err) {
+            reply.fail(R.string.dictation_unavailable);
+        }
+    }
+
+    private void audioRecord(Reply reply) {
+        if (activity.checkSelfPermission(RECORD_AUDIO)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            startAudioCapture(reply);
+            return;
+        }
+        if (activity.phonePermissions.busy()) {
+            reply.fail(R.string.phone_busy);
+            return;
+        }
+        String[] missing = activity.phonePermissions.begin(Set.of(RECORD_AUDIO));
+        if (missing.length == 0) {
+            reply.fail(R.string.phone_permission);
+            return;
+        }
+        pendingAudioReply = reply;
+        try {
+            activity.requestPermissions(missing, PhonePermissions.CONNECT);
+        } catch (RuntimeException ex) {
+            activity.phonePermissions.cancel();
+            pendingAudioReply = null;
+            reply.fail(R.string.phone_permission);
+        }
     }
 
     private void clearVoice() {
@@ -194,6 +245,22 @@ final class PhoneTools {
                 return;
             }
             switch (action) {
+                case "audioRecord" -> {
+                    if (userInitiated) audioRecord(reply);
+                    else reply.fail(R.string.phone_foreground);
+                }
+                case "audioStop" -> worker.execute(() -> {
+                    if (generation != reply.document) return;
+                    try {
+                        reply.ok(GemmaEdgeEngine.stopRecording());
+                    } catch (java.io.IOException | JSONException | RuntimeException err) {
+                        reply.fail(R.string.dictation_unavailable);
+                    }
+                });
+                case "audioCancel" -> {
+                    GemmaEdgeEngine.cancelRecording();
+                    reply.ok(new JSONObject().put("canceled", true));
+                }
                 case "dictate" -> {
                     if (userInitiated) dictate(args.getString("lang"), reply);
                     else reply.fail(R.string.phone_foreground);

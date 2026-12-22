@@ -1225,6 +1225,31 @@ fn push_turn_part(contents: &mut Vec<Value>, role: &str, part: Value) {
     }));
 }
 
+fn push_content_parts(contents: &mut Vec<Value>, target_role: &str, content: &Value) {
+    if let Some(arr) = content.as_array()
+        && target_role == "user"
+        && arr.iter().any(|p| p.get("inlineData").is_some())
+    {
+        for p in arr {
+            if let Some(inline) = p.get("inlineData")
+                && inline.is_object()
+            {
+                push_turn_part(contents, "user", json!({"inlineData": inline}));
+            }
+            if let Some(t) = p["text"].as_str()
+                && !t.is_empty()
+            {
+                push_turn_part(contents, "user", json!({"text": t}));
+            }
+        }
+        return;
+    }
+    let text = extract_content_text(content);
+    if !text.is_empty() {
+        push_turn_part(contents, target_role, json!({"text": text}));
+    }
+}
+
 fn extract_content_text(content: &Value) -> String {
     if let Some(s) = content.as_str() {
         return s.to_owned();
@@ -1319,10 +1344,7 @@ fn build_agy_contents(
                 } else {
                     "user"
                 };
-                let text = extract_content_text(&item["content"]);
-                if !text.is_empty() {
-                    push_turn_part(&mut contents, target_role, json!({"text": text}));
-                }
+                push_content_parts(&mut contents, target_role, &item["content"]);
                 continue;
             }
             _ => {}
@@ -1330,16 +1352,10 @@ fn build_agy_contents(
 
         match role {
             Some("user") => {
-                let text = extract_content_text(&item["content"]);
-                if !text.is_empty() {
-                    push_turn_part(&mut contents, "user", json!({"text": text}));
-                }
+                push_content_parts(&mut contents, "user", &item["content"]);
             }
             Some("assistant") => {
-                let text = extract_content_text(&item["content"]);
-                if !text.is_empty() {
-                    push_turn_part(&mut contents, "model", json!({"text": text}));
-                }
+                push_content_parts(&mut contents, "model", &item["content"]);
             }
             _ => {}
         }
@@ -1682,6 +1698,34 @@ pub(super) async fn chat_fast(model: &Model, messages: &[Value], json_output: bo
     }
 }
 
+pub(super) async fn respond_audio(
+    model: &Model,
+    system: &str,
+    prompt: &str,
+    audio_b64: &str,
+    mime: &str,
+) -> Api<String> {
+    let messages = vec![
+        json!({"role": "system", "content": system}),
+        json!({
+            "role": "user",
+            "content": [
+                {
+                    "inlineData": {
+                        "mimeType": mime,
+                        "data": audio_b64,
+                    }
+                },
+                {
+                    "text": prompt,
+                }
+            ]
+        }),
+    ];
+    let reply = chat_fast(model, &messages, false).await?;
+    Ok(reply["content"].as_str().unwrap_or_default().to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1741,5 +1785,23 @@ mod tests {
 
         assert_eq!(parse_rfc3339_secs("1970-01-01T01:00:00Z"), Some(3600));
         assert_eq!(parse_rfc3339_secs("1970-01-01T09:00:00+08:00"), Some(3600));
+
+        let audio_turn = vec![
+            json!({"role": "system", "content": "Audio system"}),
+            json!({
+                "role": "user",
+                "content": [
+                    {"inlineData": {"mimeType": "audio/wav", "data": "UklGRg=="}},
+                    {"text": "听一下这段语音"}
+                ]
+            }),
+        ];
+        let (_, audio_contents) = build_agy_contents("gemini-3-flash", &audio_turn, false);
+        assert_eq!(audio_contents.len(), 1);
+        assert_eq!(
+            audio_contents[0]["parts"][0]["inlineData"]["mimeType"],
+            "audio/wav"
+        );
+        assert_eq!(audio_contents[0]["parts"][1]["text"], "听一下这段语音");
     }
 }

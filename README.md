@@ -66,7 +66,7 @@ Ulemii runs a Rust server with an embedded web interface. The built-in packing l
 
 | [Model configuration](crates/ulemi-server/src/api/agent.rs) | API used |
 | --- | --- |
-| [On-device Qwen3](crates/ulemi-server/src/api/edge.rs) | Embedded quantized GGUF runtime powering real-time keystroke prediction, millisecond everyday high-EQ replies and proactive refusal reframing |
+| [On-device Gemma 4](crates/ulemi-server/src/api/edge.rs) | Bundled `Gemma 4 E2B` multimodal runtime (`LiteRT-LM` in Android APK + quantized Gemma GGUF on desktop) powering direct 16 kHz audio input, scenario-aware money-saving need prediction, automatic app-operation preference recall, interactive companion bear dynamics, real-time keystroke prediction, millisecond everyday high-EQ replies and proactive refusal reframing |
 | [ChatGPT account](crates/ulemi-server/src/api/chatgpt.rs) | Direct OpenAI OAuth sign-in powering chat, Ultra-Fast Tier instant app generation, schedules and parallel phone virtual screens |
 | [Antigravity account](crates/ulemi-server/src/api/agy.rs) | Direct Google Antigravity OAuth sign-in (Gemini and Claude models) powering chat, Ultra-Fast Tier instant app generation, schedules and multimodal phone virtual screens |
 | Server default | Responses for tool calls and Chat Completions for app generation |
@@ -140,7 +140,7 @@ Open the app, toggle the bag, then ask for a change in the same app.
 
 平时直接问，反复要用的功能可以让它做成小应用。比如让它做个机票比价器，勾选托运就重算总价。下次打开同一个应用，告诉它「把选座费也加进去」，就能接着改。
 
-[登录工作台](https://app.ulemii.com/)目前仅限已有账号和获准注册的用户。安卓用户安装 [Android APK](apps/mobile/android/) 后也可直接点选「本机直接运行（连 GPT / AGY）」，在手机本机内嵌运行 Ulemii、端侧 `Qwen3` 小模型与 `multiDrive` 虚拟屏引擎：实时预测输入并预热回答、毫秒级高情商回应日常对话、遇到生硬拒绝自动转化为高情商可行方案，所有即时生成应用默认走 Ultra-Fast Tier 极速通道；任选登录 ChatGPT 或 Antigravity（AGY）账号即可免电脑驱动全部功能，两个账号也可随时一键切换。也可以按[本地安装](#installation)的命令启动，打开[工作台](http://127.0.0.1:19620/)，点 **＋ → 应用中心 → 出行清单**。勾选 **护照**，点 **保存未装箱物品**，就能得到一条列有充电器和旅行手账的笔记。此操作无需模型密钥。对话和生成应用可在工作台「连接」中直接授权 ChatGPT 或 Antigravity 账号，或[配置模型密钥](#connect-a-model)。
+[登录工作台](https://app.ulemii.com/)目前仅限已有账号和获准注册的用户。安卓用户安装 [Android APK](apps/mobile/android/) 后无需额外下载模型权重，即可直接点选「本机直接运行（连 GPT / AGY）」，在手机本机离线运行 APK 内置的 `Gemma 4 E2B` 端侧多模态大模型、Ulemii 与 `multiDrive` 虚拟屏引擎：原生支持 16 kHz 语音与音频文件直通输入（直接理解原声内容与语气）、打字实时预测输入并预热回答、毫秒级高情商回应日常对话、遇到生硬拒绝自动转化为高情商可行方案，所有即时生成应用默认走 Ultra-Fast Tier 极速通道；任选登录 ChatGPT 或 Antigravity（AGY）账号即可免电脑驱动全部功能，两个账号也可随时一键切换。也可以按[本地安装](#installation)的命令启动，打开[工作台](http://127.0.0.1:19620/)，点 **＋ → 应用中心 → 出行清单**。勾选 **护照**，点 **保存未装箱物品**，就能得到一条列有充电器和旅行手账的笔记。此操作无需模型密钥。对话和生成应用可在工作台「连接」中直接授权 ChatGPT 或 Antigravity 账号，或[配置模型密钥](#connect-a-model)。
 
 ## Development
 

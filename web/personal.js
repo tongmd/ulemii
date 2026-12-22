@@ -93,7 +93,7 @@ function initPersonal(){
     if(drawerMode==='connections'&&!driveLinking)void safe(connectionsDrawer)();
     if(drawerMode===tr('ChatGPT 账号','ChatGPT account'))void safe(chatgptDetail)();
     if(drawerMode===tr('Antigravity 账号','Antigravity account'))void safe(agyDetail)();
-    if(drawerMode===tr('端侧小模型','On-device model'))void safe(edgeDetail)();
+    if(drawerMode===tr('端侧小模型','On-device model')||drawerMode===tr('端侧小模型 (Gemma 4)','On-device model (Gemma 4)'))void safe(edgeDetail)();
     if(drawerMode===tr('这台手机','This phone'))void safe(phoneDetails)();
     if(phoneSpace)void taskSnapshot();
   });
@@ -250,7 +250,14 @@ function libraryStart(){
 }
 function quickActions(){
   const body=drawer('more');
-  if(!current)body.append(libraryStart());
+  if(!current){
+    body.append(group(
+      rowItem(tr('发送语音或音频文件','Send audio clip'),
+        tr('由端侧 Gemma 4 直接听取原声内容与语气','Direct multimodal audio for Gemma 4'),
+        ()=>{$('#drawer').close();$('#audio-file')?.click();})
+    ));
+    body.append(libraryStart());
+  }
   if(nativePhone)body.append(group(
     rowItem(tr('查日程','Check calendar'),'',()=>{if(!current)showHome();return calendarToday(tr('查看今天的日程','Show my calendar today'));}),
     rowItem(tr('添加日程','Add event'),'',()=>eventEditor('calendar.add')),
@@ -304,10 +311,202 @@ async function phoneRequest(action,args={}){
   }
   return result.data;
 }
-// Only the signed-in top document can initiate dictation. Never send a result.
+// Only the signed-in top document can initiate dictation or direct audio capture.
 let dictation;
+let pendingAudioClip=null;
+let edgeDirectAudioEnabled=true;
+
+function formatAudioSeconds(ms){
+  const totalSec=Math.max(0.2,Number(ms||0)/1000);
+  if(totalSec>=60){
+    const m=Math.floor(totalSec/60);
+    const s=String(Math.floor(totalSec%60)).padStart(2,'0');
+    return `${m}:${s}`;
+  }
+  return totalSec.toFixed(1)+'s';
+}
+
+function formatRecordingClock(ms){
+  const sec=Math.max(0,Math.floor(Number(ms||0)/1000));
+  return `${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`;
+}
+
+function audioWaveSvg(){
+  const svg=svgNode('svg',{viewBox:'0 0 16 16',width:'15',height:'15',fill:'none',stroke:'currentColor','stroke-width':'1.75','stroke-linecap':'round','aria-hidden':'true'});
+  svg.append(
+    svgNode('path',{d:'M2.5 6.5v3M5.5 4v8M8.5 2.5v11M11.5 4.5v7M14 6.5v3'})
+  );
+  return svg;
+}
+window.audioWaveSvg=audioWaveSvg;
+window.formatAudioSeconds=formatAudioSeconds;
+
+function renderAudioTray(recordingElapsedMs=0){
+  const tray=$('#audio-tray');
+  if(!tray)return;
+  if(dictation?.isDirectAudio){
+    window.setBearMood?.('listening',0);
+    tray.dataset.state='recording';
+    tray.hidden=false;
+    const lead=element('div','audio-tray-lead');
+    lead.append(
+      element('span','audio-rec-dot'),
+      element('span','audio-tray-time',formatRecordingClock(recordingElapsedMs)),
+      element('span','audio-tray-label',tr('正在聆听  再点一下直发 Gemma 4','Listening  Tap again to send to Gemma 4'))
+    );
+    const actions=element('div','audio-tray-actions');
+    actions.append(
+      button(tr('取消','Cancel'),'audio-tray-btn',()=>cancelDictation()),
+      button(tr('直发','Send'),'audio-tray-send',()=>dictation?.stop())
+    );
+    tray.replaceChildren(lead,actions);
+    return;
+  }
+  if(document.body.dataset.bearMood==='listening')window.setBearMood?.('idle',0);
+  if(pendingAudioClip){
+    tray.dataset.state='attached';
+    tray.hidden=false;
+    const lead=element('div','audio-tray-lead');
+    const iconWrap=element('span','audio-wave-icon');
+    iconWrap.append(audioWaveSvg());
+    lead.append(
+      iconWrap,
+      element('span','audio-tray-time',formatAudioSeconds(pendingAudioClip.duration_ms)),
+      element('span','audio-tray-label',pendingAudioClip.label||tr('语音直通 Gemma 4','Direct audio for Gemma 4'))
+    );
+    const actions=element('div','audio-tray-actions');
+    actions.append(button(tr('移除','Remove'),'audio-tray-btn',()=>window.clearPendingAudio()));
+    tray.replaceChildren(lead,actions);
+    return;
+  }
+  tray.hidden=true;
+  delete tray.dataset.state;
+  tray.replaceChildren();
+}
+
+window.hasPendingAudio=()=>!!pendingAudioClip;
+window.takePendingAudio=()=>{
+  const clip=pendingAudioClip;
+  pendingAudioClip=null;
+  renderAudioTray();
+  return clip;
+};
+window.clearPendingAudio=()=>{
+  pendingAudioClip=null;
+  renderAudioTray();
+  goal.oninput?.();
+};
+window.attachAudioClip=clip=>{
+  if(!clip?.audio_b64)return;
+  pendingAudioClip=clip;
+  if(current)showHome('chat');
+  renderAudioTray();
+  goal.oninput?.();
+};
+
+function bytesToBase64(bytes){
+  let binary='';
+  const chunk=0x8000;
+  for(let i=0;i<bytes.length;i+=chunk){
+    binary+=String.fromCharCode(...bytes.subarray(i,i+chunk));
+  }
+  return btoa(binary);
+}
+
+function encodeMono16kWavFromFloat32(samples,sourceRate){
+  const targetRate=16000;
+  const ratio=sourceRate>0?sourceRate/targetRate:1;
+  const outLen=Math.max(1,Math.min(targetRate*90,Math.floor(samples.length/ratio)));
+  const buffer=new ArrayBuffer(44+outLen*2);
+  const view=new DataView(buffer);
+  const writeAscii=(off,str)=>{for(let i=0;i<str.length;i++)view.setUint8(off+i,str.charCodeAt(i));};
+  writeAscii(0,'RIFF');
+  view.setUint32(4,36+outLen*2,true);
+  writeAscii(8,'WAVE');
+  writeAscii(12,'fmt ');
+  view.setUint32(16,16,true);
+  view.setUint16(20,1,true);
+  view.setUint16(22,1,true);
+  view.setUint32(24,targetRate,true);
+  view.setUint32(28,targetRate*2,true);
+  view.setUint16(32,2,true);
+  view.setUint16(34,16,true);
+  writeAscii(36,'data');
+  view.setUint32(40,outLen*2,true);
+  for(let i=0;i<outLen;i++){
+    const srcIdx=Math.min(samples.length-1,Math.floor(i*ratio));
+    const clamped=Math.max(-1,Math.min(1,samples[srcIdx]||0));
+    view.setInt16(44+i*2,clamped<0?clamped*0x8000:clamped*0x7FFF,true);
+  }
+  return {
+    audio_b64:bytesToBase64(new Uint8Array(buffer)),
+    mime:'audio/wav',
+    duration_ms:Math.max(120,Math.round((outLen*1000)/targetRate))
+  };
+}
+
+async function decodeUploadedAudioFile(file){
+  if(!file)return;
+  if(file.size>12*1024*1024){
+    throw new Error(tr('音频文件请控制在 12 MB 以内。','Keep audio clips under 12 MB.'));
+  }
+  const rawBuf=await file.arrayBuffer();
+  const bytes=new Uint8Array(rawBuf);
+  const isRiffWav=bytes.length>=44 &&
+    bytes[0]===0x52 && bytes[1]===0x49 && bytes[2]===0x46 && bytes[3]===0x46 &&
+    bytes[8]===0x57 && bytes[9]===0x41 && bytes[10]===0x56 && bytes[11]===0x45;
+  if(isRiffWav){
+    const dv=new DataView(rawBuf);
+    const channels=Math.max(1,dv.getUint16(22,true));
+    const rate=Math.max(8000,dv.getUint32(24,true));
+    const bits=Math.max(8,dv.getUint16(34,true));
+    const bytesPerSec=Math.max(1,rate*channels*(bits/8));
+    const duration_ms=Math.max(150,Math.round(((bytes.length-44)*1000)/bytesPerSec));
+    window.attachAudioClip({
+      audio_b64:bytesToBase64(bytes),
+      mime:'audio/wav',
+      duration_ms,
+      label:file.name||tr('WAV 语音','WAV audio')
+    });
+    return;
+  }
+  const AudioCtx=window.AudioContext||window.webkitAudioContext;
+  if(AudioCtx){
+    const ctx=new AudioCtx();
+    try{
+      const decoded=await ctx.decodeAudioData(rawBuf.slice(0));
+      const ch0=decoded.getChannelData(0);
+      const maxFrames=Math.min(ch0.length,Math.floor(decoded.sampleRate*60));
+      let mono=ch0.subarray(0,maxFrames);
+      if(decoded.numberOfChannels>1){
+        const ch1=decoded.getChannelData(1);
+        const mixed=new Float32Array(maxFrames);
+        for(let i=0;i<maxFrames;i++)mixed[i]=(ch0[i]+ch1[i])*0.5;
+        mono=mixed;
+      }
+      const wav=encodeMono16kWavFromFloat32(mono,decoded.sampleRate);
+      window.attachAudioClip({
+        ...wav,
+        label:file.name||tr('音频片段','Audio clip')
+      });
+      return;
+    }catch{
+      // Fall back to raw container bytes if browser codec does not decode it
+    }finally{
+      void ctx.close().catch(()=>{});
+    }
+  }
+  window.attachAudioClip({
+    audio_b64:bytesToBase64(bytes),
+    mime:file.type||'audio/mpeg',
+    duration_ms:Math.max(400,Math.round((bytes.length*1000)/4000)),
+    label:file.name||tr('音频片段','Audio clip')
+  });
+}
+window.decodeUploadedAudioFile=decodeUploadedAudioFile;
+
 function labelMic(mic,active=false){
-  mic.title=active?tr('停止听写','Stop dictation'):tr('语音输入','Voice input');
+  mic.title=active?tr('停止并发送语音','Stop and send voice'):tr('语音直通输入','Direct voice input');
   mic.setAttribute('aria-label',mic.title);
   mic.setAttribute('aria-pressed',String(active));
 }
@@ -319,7 +518,8 @@ function cancelDictation(){
 }
 function wireMic(mic,input){
   const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-  mic.hidden=!nativePhone&&!Recognition;
+  const canWebAudio=!!(navigator.mediaDevices?.getUserMedia && (window.AudioContext||window.webkitAudioContext));
+  mic.hidden=!nativePhone&&!Recognition&&!(input===goal&&canWebAudio);
   labelMic(mic);
   mic.onclick=async event=>{
     if(!event.isTrusted||input.disabled||document.hidden)return;
@@ -336,6 +536,125 @@ function wireMic(mic,input){
       mic.closest('form').append(error);
     };
     if(dialog)mic.closest('form').querySelector('.inline-error')?.remove();
+
+    const ActiveRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+    const mockedSpeech=!!ActiveRecognition && !Function.prototype.toString.call(ActiveRecognition).includes('[native code]');
+    const hasDraftSelection=input.value.trim().length>0 && input.selectionStart!==input.selectionEnd;
+    const useDirectAudio=input===goal && !dialog && !current && edgeDirectAudioEnabled &&
+      !mockedSpeech && !iosPhone && !hasDraftSelection && (nativePhone || canWebAudio);
+
+    if(useDirectAudio){
+      let tickTimer, maxTimer, settled=false;
+      const startedAt=Date.now();
+      const session={
+        mic,
+        isDirectAudio:true,
+        stop(){},
+        cancel(){},
+        finish
+      };
+      function finish(){
+        if(dictation!==session)return;
+        clearInterval(tickTimer);
+        clearTimeout(maxTimer);
+        dictation=null;
+        labelMic(mic,false);
+        renderAudioTray();
+        goal.oninput?.();
+      }
+      dictation=session;
+      labelMic(mic,true);
+      renderAudioTray(0);
+      goal.oninput?.();
+      tickTimer=setInterval(()=>{
+        if(dictation===session)renderAudioTray(Date.now()-startedAt);
+      },200);
+
+      try{
+        let clip=null;
+        if(nativePhone){
+          await phoneRequest('audioRecord');
+          clip=await new Promise((resolve,reject)=>{
+            session.stop=async()=>{
+              if(settled)return;
+              settled=true;
+              try{resolve(await phoneRequest('audioStop'));}
+              catch(err){reject(err);}
+            };
+            session.cancel=()=>{
+              if(settled)return;
+              settled=true;
+              void phoneRequest('audioCancel').catch(()=>{});
+              resolve(null);
+            };
+            maxTimer=setTimeout(()=>session.stop(),88000);
+          });
+        }else{
+          const stream=await navigator.mediaDevices.getUserMedia({
+            audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}
+          });
+          const AudioCtx=window.AudioContext||window.webkitAudioContext;
+          const ctx=new AudioCtx();
+          const source=ctx.createMediaStreamSource(stream);
+          const processor=ctx.createScriptProcessor(4096,1,1);
+          const chunks=[];
+          let totalSamples=0;
+          processor.onaudioprocess=e=>{
+            if(settled)return;
+            const ch=e.inputBuffer.getChannelData(0);
+            const copy=new Float32Array(ch.length);
+            copy.set(ch);
+            chunks.push(copy);
+            totalSamples+=copy.length;
+          };
+          source.connect(processor);
+          processor.connect(ctx.destination);
+          const cleanupMedia=()=>{
+            try{processor.disconnect();}catch{}
+            try{source.disconnect();}catch{}
+            stream.getTracks().forEach(t=>t.stop());
+            void ctx.close().catch(()=>{});
+          };
+          clip=await new Promise(resolve=>{
+            session.stop=()=>{
+              if(settled)return;
+              settled=true;
+              const rate=ctx.sampleRate||48000;
+              cleanupMedia();
+              const merged=new Float32Array(totalSamples);
+              let off=0;
+              for(const c of chunks){merged.set(c,off);off+=c.length;}
+              resolve(totalSamples>320?encodeMono16kWavFromFloat32(merged,rate):null);
+            };
+            session.cancel=()=>{
+              if(settled)return;
+              settled=true;
+              cleanupMedia();
+              resolve(null);
+            };
+            maxTimer=setTimeout(()=>session.stop(),88000);
+          });
+        }
+        const wasActive=dictation===session && valid();
+        finish();
+        if(wasActive && clip?.audio_b64){
+          await window.sendDirectAudioTurn?.(clip);
+        }
+      }catch(error){
+        const wasActive=dictation===session && valid();
+        finish();
+        if(wasActive){
+          report(error.message||tr('请在系统设置中允许麦克风权限，或点 ＋ 直接发送音频文件。','Allow microphone access or tap + to send an audio file.'));
+        }
+      }
+      return;
+    }
+
+    if(!nativePhone && !ActiveRecognition){
+      $('#audio-file')?.click();
+      return;
+    }
+
     const lang=locale==='zh'?'zh-CN':'en-US';
     const session={mic,stop(){},cancel(){},finish};
     const submit=input.form.querySelector('[type=submit]');
@@ -363,7 +682,7 @@ function wireMic(mic,input){
         }
         ({text}=await phoneRequest('dictate',{lang}));
       }else{
-        const speech=new Recognition();
+        const speech=new ActiveRecognition();
         speech.lang=lang;
         speech.interimResults=false;
         speech.continuous=false;
@@ -782,13 +1101,16 @@ async function connectionsDrawer(){
     }
     const on=group(),off=group();
     if(edge){
-      const edgeTitle=tr('端侧小模型 (Qwen3)','On-device model (Qwen3)');
+      if(typeof edge.direct_audio==='boolean')edgeDirectAudioEnabled=!!(edge.enabled && edge.direct_audio);
+      const edgeTitle=tr('端侧小模型 (Gemma 4)','On-device model (Gemma 4)');
       const edgeStatus=edge.enabled
-        ? (edge.neural_loaded
-          ? tr(`已加载 ${edge.preset}  实时输入预测与高情商直答`,`${edge.preset} active  Real-time prediction & high-EQ replies`)
-          : edge.downloading
-            ? tr(`正在后台下载 ${edge.preset}  实时预测已就绪`,`Downloading ${edge.preset}  Prediction active`)
-            : tr('已开启  实时输入预测、日常高情商与拒绝柔化','Active  Real-time prediction, everyday high-EQ & soft reframing'))
+        ? (edge.apk_bundled
+          ? tr('Gemma 4 E2B 已内置于 APK  免下载语音直通与实时预测','Gemma 4 E2B bundled in APK  Zero-download audio & prediction')
+          : edge.neural_loaded
+            ? tr(`已加载 ${edge.preset}  语音直通与高情商直答`,`${edge.preset} active  Direct audio & high-EQ replies`)
+            : edge.downloading
+              ? tr(`正在准备 ${edge.preset}  实时预测已就绪`,`Preparing ${edge.preset}  Prediction active`)
+              : tr('已开启  原生语音直通、实时输入预测与高情商回应','Active  Direct audio, real-time prediction & high-EQ replies'))
         : tr('已暂停','Paused');
       (edge.enabled?on:off).append(rowItem(edgeTitle,edgeStatus,()=>edgeDetail(edge)));
     }
@@ -1368,6 +1690,7 @@ async function saveAppointment(action,event,card){
 function markSaved(plan,event){
   plan.saved=true;
   plan.summary=tr('已加入日历 ','Event saved ')+event.title+' '+new Date(event.start).toLocaleString(locale);
+  window.celebrateBear?.('celebrate',event.title||'');
 }
 async function savePlan(plan,card){
   const active=phoneView(card);
@@ -1710,11 +2033,14 @@ function paintConnection(card,accounts,servers,status,info,multidrive,chatgpt,ag
   const serviceName=id=>strings[locale]?.['service_'+id];
   const accountTitle=tr('账号','Accounts');
   if(target==='edge'||(all&&edge)){
-    const edgeTitle=tr('端侧小模型 (Qwen3)','On-device model (Qwen3)');
+    if(edge && typeof edge.direct_audio==='boolean')edgeDirectAudioEnabled=!!(edge.enabled && edge.direct_audio);
+    const edgeTitle=tr('端侧小模型 (Gemma 4)','On-device model (Gemma 4)');
     const edgeDesc=!edge ? null : edge.enabled
-      ? (edge.neural_loaded
-        ? tr(`${edge.preset} 已加载  实时输入预测与高情商直答`,`${edge.preset} loaded  Real-time prediction & high-EQ replies`)
-        : tr('实时输入预测、日常高情商直答与生硬拒绝柔化','Real-time prediction, everyday high-EQ & refusal reframing'))
+      ? (edge.apk_bundled
+        ? tr('Gemma 4 E2B 已内置于 APK  免下载语音直通与实时预测','Gemma 4 E2B bundled in APK  Zero-download audio & prediction')
+        : edge.neural_loaded
+          ? tr(`${edge.preset} 已加载  语音直通与高情商直答`,`${edge.preset} loaded  Direct audio & high-EQ replies`)
+          : tr('原生语音直通、实时输入预测与高情商回应','Direct audio, real-time prediction & high-EQ replies'))
       : tr('已暂停','Paused');
     const edgeRow=!edge ? line(edgeTitle,'failed')
       : line(edgeTitle,edge.enabled?'connected':'off',edge.enabled?manage:connect,()=>edgeDetail(edge),edgeDesc);
@@ -1842,10 +2168,10 @@ function edgeBrandIcon(){
   const wrap=element('div','md-icon');
   const svg=svgNode('svg',{viewBox:'0 0 52 52',width:'52',height:'52','aria-hidden':'true'});
   svg.append(
-    svgNode('rect',{x:0,y:0,width:52,height:52,rx:14,fill:'#214736'}),
-    svgNode('rect',{x:14,y:14,width:24,height:24,rx:7,fill:'none',stroke:'#BCE7CF','stroke-width':'2'}),
-    svgNode('circle',{cx:26,cy:26,r:5.2,fill:'#FFFFFF'}),
-    svgNode('path',{d:'M20 9.5v4.5M26 9.5v4.5M32 9.5v4.5M20 38v4.5M26 38v4.5M32 38v4.5M9.5 20h4.5M9.5 26h4.5M9.5 32h4.5M38 20h4.5M38 26h4.5M38 32h4.5',stroke:'#8FD4B0','stroke-width':'2','stroke-linecap':'round'})
+    svgNode('rect',{x:0,y:0,width:52,height:52,rx:14,fill:'#1B3F32'}),
+    svgNode('path',{d:'M26 11 C28.2 20.2 31.8 23.8 41 26 C31.8 28.2 28.2 31.8 26 41 C23.8 31.8 20.2 28.2 11 26 C20.2 23.8 23.8 20.2 26 11 Z',fill:'#E8F8EE'}),
+    svgNode('circle',{cx:26,cy:26,r:3.4,fill:'#2D5A43'}),
+    svgNode('path',{d:'M12.5 16.5v5M39.5 16.5v5M12.5 30.5v5M39.5 30.5v5',stroke:'#8FD4B0','stroke-width':'2.1','stroke-linecap':'round'})
   );
   wrap.append(svg);
   return wrap;
@@ -1854,49 +2180,75 @@ function edgeBrandIcon(){
 let edgePollTimer;
 async function edgeDetail(initial){
   clearInterval(edgePollTimer);
-  const title=tr('端侧小模型','On-device model');
+  const title=tr('端侧小模型 (Gemma 4)','On-device model (Gemma 4)');
   const body=titled(title);
   body.append(goConnections());
   const eg=await api('/api/edge').catch(()=>initial);
   if(!body.isConnected||!$('#drawer').open||!eg)return;
+  if(typeof eg.direct_audio==='boolean')edgeDirectAudioEnabled=!!(eg.enabled && eg.direct_audio);
 
   const card=element('section','cg-card');
   const head=element('header','md-head');
   head.append(edgeBrandIcon());
   const headText=element('div','md-head-text');
   const eyebrow=element('div','md-eyebrow');
+  const statusText=!eg.enabled
+    ? tr('已暂停','Paused')
+    : eg.apk_bundled && eg.neural_loaded
+      ? tr('APK 内置直装  免下载已就绪','Bundled in APK  Zero-download ready')
+      : eg.apk_bundled && eg.downloading
+        ? tr('正在初始化 APK 内置权重','Initializing APK-bundled weights')
+        : eg.neural_loaded
+          ? tr('神经网络权重已常驻内存','Neural weights loaded')
+          : eg.downloading
+            ? tr('正在准备端侧权重','Preparing weights')
+            : tr('端侧多模态引擎已就绪','Multimodal edge engine active');
   eyebrow.append(
-    element('span','md-eyebrow-app','Qwen3 GGUF'),
-    element('span','md-eyebrow-status',eg.neural_loaded
-      ? tr('神经网络权重已常驻内存','Neural weights loaded')
-      : eg.downloading
-        ? tr('正在后台下载权重','Downloading weights')
-        : eg.enabled ? tr('端侧即时预测引擎已就绪','Instant edge engine active') : tr('已暂停','Paused'))
+    element('span','md-eyebrow-app','Google Gemma 4'),
+    element('span','md-eyebrow-status',statusText)
   );
-  headText.append(eyebrow,element('h3','md-title',tr('Qwen3 端侧实时智能','Qwen3 On-Device Intelligence')));
+  headText.append(eyebrow,element('h3','md-title',tr('Gemma 4 端侧多模态智能','Gemma 4 On-Device Multimodal')));
   head.append(headText);
   card.append(head);
 
   card.append(element('p','cg-desc',tr(
-    '在手机本机内嵌运行量化 Qwen3 小模型：输入时毫秒级预测下半句话并后台预热回答，日常寒暄与情绪倾诉由端侧高情商即时回应，遇到生硬拒绝时自动替换成站在你这边的高情商可行方案。',
-    'Runs quantized Qwen3 directly on your device: predicts your next words in milliseconds while pre-warming answers, replies warmly to everyday moments, and reframes stiff AI refusals into empathetic, practical help.'
+    'Android 客户端已直接内置 Gemma 4 E2B 多模态权重，安装即用无需联网下载：原生支持 16 kHz 语音与音频直通输入（直接听懂内容与语气），同时驱动毫秒级输入预测、日常对话高情商直答与生硬拒绝主动柔化。',
+    'Gemma 4 E2B multimodal weights are bundled directly inside the Android APK with zero download required: natively understands 16 kHz direct voice and audio clips alongside millisecond keystroke prediction, everyday high-EQ replies, and empathetic refusal reframing.'
   )));
 
+  const specs=element('div','cg-specs');
+  const addSpec=(k,v)=>{
+    if(!v)return;
+    const row=element('div','cg-spec-row');
+    row.append(element('span','cg-spec-key',k),element('strong','cg-spec-val',v));
+    specs.append(row);
+  };
+  addSpec(tr('部署方式','Deployment'),eg.apk_bundled
+    ? tr('APK 内置直装（免下载离线运行）','Bundled inside APK (offline, zero download)')
+    : tr('本机端侧运行','Local on-device runtime'));
+  addSpec(tr('多模态能力','Modalities'),tr('16 kHz 原生音频直通  实时文本预测','16 kHz direct audio  Real-time text prediction'));
+  if(eg.backend)addSpec(tr('推理后端','Backend'),eg.backend);
+  card.append(specs);
+
   const presets=Array.isArray(eg.presets)&&eg.presets.length?eg.presets:[
-    {id:'qwen3-0.6b',label:'Qwen3-0.6B',params:'0.6B Q4_K_M',size_mb:384},
-    {id:'qwen3-1.7b',label:'Qwen3-1.7B',params:'1.7B Q4_K_M',size_mb:1060}
+    {id:'gemma-4-e2b',label:'Gemma 4 E2B (Multimodal Audio + Text)',size_mb:2367,apk_bundled:true,audio_capable:true},
+    {id:'gemma-3-270m',label:'Gemma 270M Ultra-Light GGUF',size_mb:242,apk_bundled:false,audio_capable:false},
+    {id:'gemma-3-1b',label:'Gemma 1B High-EQ GGUF',size_mb:768,apk_bundled:false,audio_capable:false}
   ];
-  let chosenPreset=eg.preset||'qwen3-0.6b';
+  let chosenPreset=eg.preset||'gemma-4-e2b';
   const modelWrap=element('div','cg-model-block');
-  modelWrap.append(element('span','cg-label',tr('端侧权重规格','On-device model size')));
+  modelWrap.append(element('span','cg-label',tr('端侧模型规格','On-device model preset')));
   const pills=element('div','md-pills');
   for(const item of presets){
-    const pillText=`${item.id} (${item.size_mb} MB)`;
+    const pillText=item.id==='gemma-4-e2b'
+      ? tr('gemma-4-e2b (APK 内置多模态)','gemma-4-e2b (APK-bundled audio)')
+      : `${item.id} (${item.size_mb} MB)`;
     const pill=button(pillText,'md-pill',async()=>{
       if(chosenPreset===item.id)return;
       chosenPreset=item.id;
       const updated=await api('/api/edge','PUT',{preset:item.id,enabled:true});
       cachedConnectionsBundle=null;
+      refreshConnectionCards();
       if(body.isConnected&&$('#drawer').open)await edgeDetail(updated);
     });
     const active=item.id===chosenPreset;
@@ -1915,12 +2267,14 @@ async function edgeDetail(initial){
     const input=element('input');
     input.type='checkbox';
     input.setAttribute('role','switch');
-    input.checked=!!checked;
+    input.checked=checked!==false;
     input.onchange=async()=>{
       input.disabled=true;
       try{
         const updated=await api('/api/edge','PUT',{[key]:input.checked});
+        if(typeof updated?.direct_audio==='boolean')edgeDirectAudioEnabled=!!(updated.enabled && updated.direct_audio);
         cachedConnectionsBundle=null;
+        refreshConnectionCards();
         if(key==='enabled'&&body.isConnected&&$('#drawer').open)await edgeDetail(updated);
       }finally{input.disabled=false;}
     };
@@ -1928,6 +2282,8 @@ async function edgeDetail(initial){
     return row;
   };
   switches.append(
+    mkSwitch('direct_audio',tr('原生语音与音频直通输入','Direct multimodal audio input'),
+      tr('点麦克风或上传音频文件直发 Gemma 4，保留原声语气与情绪','Tap mic or attach audio clips directly to Gemma 4 without lossy STT'),eg.direct_audio!==false),
     mkSwitch('predictive_input',tr('实时输入预测与预生成','Real-time input prediction'),
       tr('打字时内联补全下半句，并在后台提前预热日常回答','Inline ghost completion and speculative answer pre-warming'),eg.predictive_input),
     mkSwitch('high_eq_everyday',tr('日常对话端侧高情商直答','High-EQ everyday local replies'),
@@ -1944,16 +2300,19 @@ async function edgeDetail(initial){
   barOuter.append(barFill);
   const paintProgress=state=>{
     const p=state.progress||{};
-    if(state.downloading||p.state==='downloading'){
-      const doneMb=((p.downloaded_bytes||0)/1048576).toFixed(1);
-      const totalMb=Math.max(1,((p.total_bytes||384*1048576)/1048576)).toFixed(0);
-      const pct=Math.min(99,Math.max(3,Math.round(((p.downloaded_bytes||0)/Math.max(1,p.total_bytes||384*1048576))*100)));
-      progLabel.textContent=tr(`正在下载 ${state.preset} 量化权重  ${doneMb} / ${totalMb} MB (${pct}%)`,
-        `Downloading ${state.preset} GGUF  ${doneMb} / ${totalMb} MB (${pct}%)`);
+    if(state.downloading||p.state==='downloading'||p.state==='unpacking'){
+      const doneMb=((p.downloaded_bytes||0)/1048576).toFixed(0);
+      const totalMb=Math.max(1,((p.total_bytes||2367*1048576)/1048576)).toFixed(0);
+      const pct=Math.min(99,Math.max(4,Math.round(((p.downloaded_bytes||0)/Math.max(1,p.total_bytes||2367*1048576))*100)));
+      progLabel.textContent=state.apk_bundled || p.state==='unpacking'
+        ? tr(`正在首次初始化 APK 内置 Gemma 4 E2B 权重  ${doneMb} / ${totalMb} MB (${pct}%)`,
+            `Initializing APK-bundled Gemma 4 E2B  ${doneMb} / ${totalMb} MB (${pct}%)`)
+        : tr(`正在加载 ${state.preset} 端侧权重  ${doneMb} / ${totalMb} MB (${pct}%)`,
+            `Loading ${state.preset} weights  ${doneMb} / ${totalMb} MB (${pct}%)`);
       barFill.style.width=pct+'%';
       progBox.hidden=false;
     }else if(p.state==='error'&&p.error){
-      progLabel.textContent=tr('权重下载未完成：','Download incomplete: ')+p.error;
+      progLabel.textContent=tr('端侧权重状态提示：','On-device weights note: ')+p.error;
       barFill.style.width='0%';
       progBox.hidden=false;
     }else{
@@ -1973,7 +2332,7 @@ async function edgeDetail(initial){
       paintProgress(next);
       if(!next.downloading&&(next.neural_loaded||next.progress?.state==='error')){
         clearInterval(edgePollTimer);
-        cachedConnectionsBundle=null;
+        refreshConnectionCards();
         if(body.isConnected&&$('#drawer').open)await edgeDetail(next);
       }
     },1200);
@@ -1981,12 +2340,21 @@ async function edgeDetail(initial){
   if(eg.downloading)startEdgePolling();
 
   const actions=element('div','cg-actions');
-  if(!eg.neural_loaded && !eg.downloading){
+  if(!eg.neural_loaded && !eg.downloading && !eg.apk_bundled && chosenPreset!=='gemma-4-e2b'){
     actions.append(actionButton(
-      eg.files_present ? tr('加载本地 Qwen3 权重','Load local Qwen3 weights') : tr(`一键下载 ${chosenPreset} 端侧权重`,`Download ${chosenPreset} weights`),
+      eg.files_present ? tr('加载本地 Gemma 权重','Load local Gemma weights') : tr(`准备 ${chosenPreset} 桌面端权重`,`Prepare ${chosenPreset} desktop weights`),
       async()=>{
         const next=await api('/api/edge/download','POST',{preset:chosenPreset});
-        cachedConnectionsBundle=null;
+        refreshConnectionCards();
+        paintProgress({...next,downloading:true});
+        startEdgePolling();
+      },'primary'));
+  }else if(!eg.neural_loaded && !eg.downloading && eg.apk_bundled){
+    actions.append(actionButton(
+      tr('立即唤醒内置 Gemma 4 E2B','Warm up bundled Gemma 4 E2B'),
+      async()=>{
+        const next=await api('/api/edge/download','POST',{preset:'gemma-4-e2b'});
+        refreshConnectionCards();
         paintProgress({...next,downloading:true});
         startEdgePolling();
       },'primary'));
@@ -1996,6 +2364,7 @@ async function edgeDetail(initial){
     async()=>{
       const next=await api('/api/edge','PUT',{enabled:!eg.enabled});
       cachedConnectionsBundle=null;
+      refreshConnectionCards();
       if(body.isConnected&&$('#drawer').open)await edgeDetail(next);
     },eg.enabled?'quiet':'primary'));
   card.append(actions);
@@ -2687,6 +3056,18 @@ function renderMultidriveDigest(data){
   titleWrap.append(eyebrow,heading);
   head.append(titleWrap);
   card.append(head);
+  if(Array.isArray(data.applied_preferences)&&data.applied_preferences.length){
+    card.append(
+      element(
+        'div',
+        'md-pref-bar',
+        tr(
+          `已按记住的偏好筛选  ${data.applied_preferences.join('；')}`,
+          `Filtered by your preferences  ${data.applied_preferences.join('; ')}`
+        )
+      )
+    );
+  }
 
   let selected=-1;
   const pills=element('div','md-pills');

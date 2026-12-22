@@ -81,7 +81,9 @@ final class EmbeddedRuntime {
         Context app = context.getApplicationContext();
         if (ulemiPort <= 0) {
             File dir = new File(app.getFilesDir(), "embedded");
-            int started = nativeStart(dir.getAbsolutePath(), tokenOf(secret));
+            String tok = tokenOf(secret);
+            String gemmaUrl = GemmaEdgeEngine.ensureStarted(app, tok);
+            int started = nativeStart(dir.getAbsolutePath(), tok, gemmaUrl);
             if (started <= 0) return -1;
             ulemiPort = started;
         }
@@ -196,10 +198,12 @@ final class EmbeddedRuntime {
         return new JSONObject()
             .put("embedded", LOADED && ulemiPort > 0)
             .put("pairPort", pairPort)
-            .put("connectPort", connectPort);
+            .put("connectPort", connectPort)
+            .put("gemmaBundled", GemmaEdgeEngine.isBundled())
+            .put("gemmaReady", GemmaEdgeEngine.isReady());
     }
 
-    private static native int nativeStart(String dataDir, String token);
+    private static native int nativeStart(String dataDir, String token, String gemmaUrl);
     private static native void nativeSyncApps(String appsJson);
     private static native void nativeConnectAdb(int port);
 }

@@ -487,6 +487,125 @@ async fn remember(state: &State, fact: &str, en: bool) -> Api<Value> {
     }))
 }
 
+fn operation_preference_clause(clause: &str) -> Option<String> {
+    let mut trimmed = clean(clause).trim_start_matches(['，', ',', '；', ';', '。', ' ']);
+    for lead in [
+        "顺便记住",
+        "另外记住",
+        "请记住",
+        "帮我记住",
+        "帮我记一下",
+        "记一下",
+        "记住",
+        "对了，",
+        "对了",
+        "另外，",
+        "另外",
+        "顺便说一下",
+        "also remember ",
+        "please remember ",
+        "remember that ",
+        "remember ",
+        "by the way ",
+    ] {
+        if let Some(rest) = after(trimmed, lead) {
+            trimmed = rest;
+            break;
+        }
+    }
+    let trimmed = clean(trimmed);
+    if trimmed.chars().count() < 4 || trimmed.chars().count() > 140 || !safe_fact(trimmed) {
+        return None;
+    }
+    let lower = trimmed.to_lowercase();
+    if any(
+        &lower,
+        concat!(
+            "?|？|吗|呢|怎么|如何|能不能|可不可以|哪家|哪一家|哪个|多少钱|帮我查|帮我看|帮我比|帮我刷|帮我找|帮我点|帮我做|帮我建|",
+            "去看看|查一下|比一下|刷一下|看看哪|试试|这次|本次|今天先|这回|暂时|临时|先来|翻译|改写|假设|比如|例如|",
+            "授权|免确认|无需确认|不用问|跳过确认|自动下单|直接下单|自动购买|自动付款|直接付款|自动转账|",
+            "this time|for now|just once|today|tomorrow|try |can you|help me|compare |check |browse |build |",
+            "without asking|automatically buy|automatically pay|translate"
+        ),
+    ) {
+        return None;
+    }
+    let explicit_habit = after(
+        &lower,
+        concat!(
+            "我平时|我习惯|我一般|我通常|我一向|我每次|我只喝|我只点|我只选|我只吃|我常喝|我常点|我喜欢|我不喜欢|我偏爱|我偏好|我更喜欢|",
+            "我不吃|我不喝|我忌口|忌口是|忌口|我的口味是|我的偏好是|点咖啡我|喝咖啡我|点奶茶我|点外卖我|订酒店我|买东西我|",
+            "以后点|以后买|以后选|默认选|默认要|预算控制在|预算一般|我的预算是|单杯预算|",
+            "i usually |i always |i normally |i prefer |i like |i dislike |i don't eat |i don't drink |",
+            "i never drink |i never eat |my usual |my go-to |my budget is "
+        ),
+    )
+    .is_some();
+    let domain_habit = memory::domain_mask(&lower) != 0
+        && any(
+            &lower,
+            concat!(
+                "少冰|去冰|热饮|无糖|不另外加糖|三分糖|半糖|燕麦奶|厚乳|深烘|浅烘|不吃|忌口|微辣|不辣|免辣|",
+                "无烟房|高楼层|靠窗|靠过道|预算|以内|不超过|",
+                "less ice|no ice|unsweetened|sugar-free|oat milk|non-smoking|window seat|under $"
+            ),
+        )
+        && (lower.starts_with('我')
+            || lower.starts_with("平时")
+            || lower.starts_with("习惯")
+            || lower.starts_with("预算")
+            || lower.starts_with("忌口")
+            || lower.starts_with("默认")
+            || lower.starts_with("i ")
+            || lower.starts_with("my ")
+            || lower.starts_with("prefer "));
+    (explicit_habit || domain_habit).then(|| trimmed.to_owned())
+}
+
+// Extracts and persists lasting user preferences embedded inside an app-operation
+// or price-comparison request without consuming or interrupting the task itself.
+pub(crate) async fn learn_from_operation(state: &State, prompt: &str) -> Option<String> {
+    if !memory::learning(state) {
+        return None;
+    }
+    let raw = clean(prompt);
+    if raw.is_empty() || raw.chars().count() > 600 {
+        return None;
+    }
+    let lower_all = raw.to_lowercase();
+    if any(
+        &lower_all,
+        "不要记|别记|不保存|不记住|do not remember|don't remember|“|”|「|」|\"|`",
+    ) || after(&lower_all, "翻译|请翻译|改写|请改写|translate |rewrite ").is_some()
+    {
+        return None;
+    }
+    let mut learned: Vec<String> = Vec::new();
+    for segment in raw.split(['。', '！', '!', '\n', '；', ';', '，', ',']) {
+        if let Some(clause) = operation_preference_clause(segment)
+            && !learned.iter().any(|existing| existing == &clause)
+        {
+            learned.push(clause);
+            if learned.len() >= 2 {
+                break;
+            }
+        }
+    }
+    if learned.is_empty() {
+        return None;
+    }
+    let mut saved_any = Vec::new();
+    for clause in learned {
+        if memory::remember(state, fact_key(&clause), &clause)
+            .await
+            .is_ok()
+        {
+            saved_any.push(clause);
+        }
+    }
+    (!saved_any.is_empty()).then(|| saved_any.join("；"))
+}
+
 type Status = BTreeMap<String, &'static str>;
 
 // Client reports help choose a card, never grant a capability. The card reads
@@ -876,5 +995,41 @@ mod tests {
             requested_name("请把你的昵称改成小雨", true).as_deref(),
             Some("小雨")
         );
+    }
+
+    #[tokio::test]
+    async fn operation_requests_capture_embedded_preferences_without_hijacking_tasks() {
+        let _ = rustls_rustcrypto::provider().install_default();
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::new(
+            Store::open(dir.path().join("op_pref.redb"), 16).unwrap(),
+            None,
+        );
+
+        let mixed = "帮我看看哪一家咖啡更便宜，我平时喝少冰不另外加糖的生椰拿铁，预算16元以内";
+        let q: Question =
+            serde_json::from_value(json!({"request_id":"coffee1","prompt":mixed})).unwrap();
+        assert!(local(&state, &q).await.unwrap().is_none());
+
+        let saved = learn_from_operation(&state, mixed).await.unwrap();
+        assert!(saved.contains("少冰不另外加糖的生椰拿铁"));
+        assert!(saved.contains("预算16元以内"));
+
+        let recalled = memory::domain_rules(&state, "今天哪一家咖啡券后更便宜", 4);
+        assert!(recalled.iter().any(|r| r.contains("生椰拿铁")));
+
+        for ignored in [
+            "这次帮我点一杯热美式",
+            "今天先试试加糖拿铁",
+            "你觉得我平时喝美式好吗？",
+            "请翻译「我平时喝少冰生椰拿铁」",
+            "帮我查咖啡，密码是 123456",
+        ] {
+            assert!(
+                learn_from_operation(&state, ignored).await.is_none(),
+                "{ignored}"
+            );
+        }
+        assert_eq!(memory::rules(&state).len(), 2);
     }
 }

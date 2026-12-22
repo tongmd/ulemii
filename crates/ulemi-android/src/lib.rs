@@ -60,6 +60,14 @@ pub fn start_embedded_services(
     data_dir: PathBuf,
     token: String,
 ) -> Result<Arc<EmbeddedHandle>, Box<dyn std::error::Error + Send + Sync>> {
+    start_embedded_services_with_gemma(data_dir, token, None)
+}
+
+pub fn start_embedded_services_with_gemma(
+    data_dir: PathBuf,
+    token: String,
+    gemma_bridge: Option<(String, String)>,
+) -> Result<Arc<EmbeddedHandle>, Box<dyn std::error::Error + Send + Sync>> {
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     std::fs::create_dir_all(&data_dir)?;
@@ -79,11 +87,12 @@ pub fn start_embedded_services(
         tokio::spawn(async move {
             let _ = axum::serve(fleet_listener, fleet_router).await;
         });
-        let ulemi_port = ulemi_server::spawn_embedded(
+        let ulemi_port = ulemi_server::spawn_embedded_with_gemma(
             data_dir.join("workspace.redb"),
             token,
             format!("http://127.0.0.1:{fleet_port}"),
             auth_path,
+            gemma_bridge,
         )
         .await?;
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>((fleet, ulemi_port))
@@ -98,6 +107,7 @@ pub fn start_embedded_services(
 fn ensure_global(
     data_dir: PathBuf,
     token: String,
+    gemma_bridge: Option<(String, String)>,
 ) -> Result<Arc<EmbeddedHandle>, Box<dyn std::error::Error + Send + Sync>> {
     if let Some(existing) = INSTANCE.get() {
         return Ok(existing.clone());
@@ -108,7 +118,7 @@ fn ensure_global(
     if let Some(existing) = INSTANCE.get() {
         return Ok(existing.clone());
     }
-    let started = start_embedded_services(data_dir, token)?;
+    let started = start_embedded_services_with_gemma(data_dir, token, gemma_bridge)?;
     let _ = INSTANCE.set(started.clone());
     Ok(started)
 }
@@ -119,6 +129,7 @@ pub extern "system" fn Java_dev_ulemi_android_EmbeddedRuntime_nativeStart(
     _class: JClass,
     data_dir: JString,
     token: JString,
+    gemma_url: JString,
 ) -> jint {
     let Ok(dir_str) = env.get_string(&data_dir) else {
         return -1;
@@ -131,7 +142,13 @@ pub extern "system" fn Java_dev_ulemi_android_EmbeddedRuntime_nativeStart(
     if dir.trim().is_empty() || tok.trim().is_empty() {
         return -1;
     }
-    match ensure_global(PathBuf::from(dir), tok) {
+    let gemma = (!gemma_url.is_null())
+        .then(|| env.get_string(&gemma_url).ok())
+        .flatten()
+        .map(String::from)
+        .filter(|u| !u.trim().is_empty())
+        .map(|url| (url, tok.clone()));
+    match ensure_global(PathBuf::from(dir), tok, gemma) {
         Ok(handle) => jint::from(handle.ulemi_port()),
         Err(_) => -1,
     }

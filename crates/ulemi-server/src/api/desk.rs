@@ -3,6 +3,7 @@
 use super::*;
 pub(super) use grants::revoke;
 mod personal;
+pub(crate) use personal::learn_from_operation as learn_operation_preference;
 
 pub(super) const GUIDE: &str = r#"You are the personal assistant on the Ulemii desktop. Respond briefly in the user's language. Use plain text.
 By default answer directly in this conversation, including questions, calculations, explanations, writing, translation, planning, and one-off tasks. Never build an app just to answer a question. Ask a focused question only if missing information matters. When reviewing another agent's work, separate the user's instruction from the agent's proposal. Identify any mismatch before recommending a next step.
@@ -32,7 +33,14 @@ pub(super) struct Question {
     #[serde(default)]
     selection: Value,
     request_id: String,
+    #[serde(default)]
     pub(super) prompt: String,
+    #[serde(default)]
+    pub(super) audio_b64: Option<String>,
+    #[serde(default)]
+    pub(super) audio_mime: Option<String>,
+    #[serde(default)]
+    pub(super) audio_duration_ms: Option<u64>,
     parent_id: Option<String>,
     pub(super) locale: Option<String>,
     local_time: Option<String>,
@@ -366,8 +374,15 @@ async fn route(
     browse_guard: &mut Option<Guard>,
 ) -> Api<Value> {
     row["tools"] = json!([]);
+    if let Some(reply) = edge::answer_audio_turn(state, q).await? {
+        return Ok(reply);
+    }
     if let Some(reply) = personal::local(state, q).await? {
         return Ok(reply);
+    }
+    let learned_pref = personal::learn_from_operation(state, &q.prompt).await;
+    if let Some(pref) = &learned_pref {
+        row["remembered_preference"] = json!(pref);
     }
     if let Some(reply) = edge::try_everyday_reply(state, q).await {
         return Ok(reply);
@@ -461,6 +476,9 @@ async fn route(
                 if let Some(feed) = digest {
                     reply["multidrive"] = feed;
                 }
+                if let Some(pref) = &learned_pref {
+                    reply["remembered_preference"] = json!(pref);
+                }
                 return Ok(reply);
             }
             Ok(agent::Reply::Calls(calls)) => calls,
@@ -471,7 +489,8 @@ async fn route(
                     state,
                     &q.prompt,
                     q.locale.as_deref(),
-                ));
+                )
+                .await);
             }
             Err(e) => return Err(e),
         };
@@ -952,11 +971,24 @@ pub(super) async fn recover(state: &State) -> Result<(), Error> {
 
 pub(super) async fn submit(
     Extract(state): Extract<State>,
-    Json(q): Json<Question>,
+    Json(mut q): Json<Question>,
 ) -> Api<(StatusCode, Json<Value>)> {
+    let has_audio = q
+        .audio_b64
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty() && s.len() <= 16_000_000);
+    if has_audio && q.prompt.trim().is_empty() {
+        q.prompt = if q.locale.as_deref() == Some("en") {
+            "Voice message".into()
+        } else {
+            "语音消息".into()
+        };
+    }
     if !identifier(&q.request_id)
-        || q.prompt.trim().is_empty()
+        || (!has_audio && q.prompt.trim().is_empty())
         || q.prompt.len() > 24_000
+        || q.audio_b64.as_ref().is_some_and(|s| s.len() > 16_000_000)
+        || q.audio_mime.as_ref().is_some_and(|m| m.len() > 64)
         || q.focus.as_ref().is_some_and(|f| !identifier(&f.id))
         || q.recent_control.as_ref().is_some_and(|id| {
             q.focus.is_none() || !identifier(id) || !id.as_bytes()[0].is_ascii_alphabetic()
@@ -997,7 +1029,13 @@ pub(super) async fn submit(
         .clone()
         .try_acquire_owned()
         .map_err(|_| Error::Overloaded)?;
-    let row = json!({"focus":q.focus,"recent_control":q.recent_control,"id":q.request_id,"at":now(),"status":"running","prompt":q.prompt,"parent_id":q.parent_id,"model":state.model.name,"locale":q.locale,"team":q.team,"skill":q.skill});
+    let mut row = json!({"focus":q.focus,"recent_control":q.recent_control,"id":q.request_id,"at":now(),"status":"running","prompt":q.prompt,"parent_id":q.parent_id,"model":state.model.name,"locale":q.locale,"team":q.team,"skill":q.skill});
+    if has_audio {
+        row["audio"] = json!({
+            "mime": q.audio_mime.as_deref().unwrap_or("audio/wav"),
+            "duration_ms": q.audio_duration_ms.unwrap_or(0),
+        });
+    }
     let job = tokio::spawn(async move {
         let k = key(&q.request_id);
         let reserved = state

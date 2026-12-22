@@ -7,8 +7,11 @@ android {
         applicationId 'dev.ulemi.android'
         minSdk 26
         targetSdk 35
-        versionCode 13
-        versionName '1.6.3'
+        versionCode 14
+        versionName '1.7.0'
+    }
+    androidResources {
+        noCompress 'litertlm', 'gguf', 'p0', 'p1', 'p2', 'p3', 'p4'
     }
     bundle { language { enableSplit = false } }
     compileOptions {
@@ -17,4 +20,7 @@ android {
     }
 }
 
-dependencies { testImplementation 'junit:junit:4.13.2' }
+dependencies {
+    implementation 'com.google.ai.edge.litertlm:litertlm-android:0.19.1'
+    testImplementation 'junit:junit:4.13.2'
+}

@@ -146,7 +146,7 @@ if (android) window.addEventListener('message',event => {
   phonePort = port;
   mobileRequest = (url,options) => new Promise((resolve,reject) => {
     const id = ++next;
-    const ms = /^\/api\/(?:desk|apps)(?:\/|\?|$)/.test(url) ? 135000 : 45000;
+    const ms = /^\/api\/(?:desk|apps|edge)(?:\/|\?|$)/.test(url) ? 135000 : 45000;
     const timeout = setTimeout(() => { requests.delete(id); reject(new Error(t('requestFailed'))); },ms);
     requests.set(id,response => { clearTimeout(timeout); resolve(response); });
     port.postMessage(JSON.stringify({id,url,method:options.method,body:options.body}));
@@ -653,8 +653,12 @@ function language() {
   $('#quick-apps').setAttribute('aria-label',t('navApps'));
   $('#create').setAttribute('aria-label',t('send'));
   $('#nav-phone').hidden = !nativePhone;
+  $('#welcome-bear')?.setAttribute('aria-label', tr('轻点与小熊互动','Tap to interact with bear'));
+  $('#brand-bear')?.setAttribute('aria-label', tr('轻点与小熊互动','Tap to interact with bear'));
+  $('#quick')?.setAttribute('aria-label', tr('分场景主动建议','Scenario suggestions'));
   controls();
   renderGallery();
+  void refreshProactiveScenes();
 }
 const composerBusy = () => false;
 function breathingNode(caption = '') {
@@ -676,7 +680,8 @@ function controls() {
   $('#mode').title = t(revision ? 'agent' : 'revise');
   composerHint();
   $('#dictate').disabled = false;
-  $('#create').disabled = !!dictation || !goal.value.trim();
+  const directRec = !!dictation?.isDirectAudio;
+  $('#create').disabled = (!!dictation && !directRec) || (!directRec && !goal.value.trim() && !window.hasPendingAudio?.());
   $('#create').textContent = t('send');
   $('#minimize').title=t('minimize');
   $('#minimize').setAttribute('aria-label',t('minimize'));
@@ -1009,6 +1014,7 @@ function generate(data, edit) {
     }
     if (edit) edit.builtVersion=result.version;
     notice('');
+    window.celebrateBear?.('celebrate', edit ? edit.spec?.title : (data.prompt || ''));
     if (!edit) { resetGallery(); archived = false; $('#search').value = ''; language(); }
     gallery.channel?.postMessage({action:'refresh',items:[]});
     await refreshGallery();
@@ -1044,6 +1050,9 @@ function saveDesk() {
 $('#desk-close').onclick = () => {
   turns.replaceChildren();
   saveDesk();
+  const pop = $('#brand-bear-pop');
+  if (pop) pop.hidden = true;
+  void refreshProactiveScenes();
   goal.focus();
 };
 function sourceLink(url,label) {
@@ -1152,18 +1161,53 @@ async function copyAnswer(text) {
 }
 function showAnswer(turn,row) {
   renderAnswer(turn,row,true);
+  if (typeof row.remembered_preference === 'string' && row.remembered_preference.trim()) {
+    turn.append(
+      element(
+        'div',
+        'pref-saved-pill',
+        bilingual(
+          `已记住你的偏好  ${row.remembered_preference}`,
+          `Remembered preference  ${row.remembered_preference}`
+        )
+      )
+    );
+  }
   if (row.widget) turn.append(inlineResult(row.widget));
   if (row.multidrive && typeof renderMultidriveDigest === 'function') turn.append(renderMultidriveDigest(row.multidrive));
   if (row.connection) renderConnectionCard(turn,row);
   else if (!row.memory_action && (row.tools?.length || row.trace_id)) showResult(turn,row,true);
 }
-function addTurn(id,prompt,owner) {
+function paintTurnQuestion(qNode, promptText, audioMeta) {
+  if (!audioMeta || typeof audioMeta !== 'object') {
+    qNode.classList.remove('has-audio');
+    qNode.textContent = promptText;
+    return;
+  }
+  qNode.classList.add('has-audio');
+  qNode.replaceChildren();
+  const pill = element('span', 'desk-audio-pill');
+  if (typeof window.audioWaveSvg === 'function') pill.append(window.audioWaveSvg());
+  const dur = typeof window.formatAudioSeconds === 'function'
+    ? window.formatAudioSeconds(audioMeta.duration_ms || 1200)
+    : '1.2s';
+  pill.append(element('span', '', bilingual(`语音  ${dur}`, `Audio  ${dur}`)));
+  qNode.append(pill);
+  const cleanText = String(promptText || '').trim();
+  if (cleanText && cleanText !== '语音消息' && cleanText !== 'Voice message') {
+    qNode.append(element('span', 'desk-question-text', cleanText));
+  }
+}
+
+function addTurn(id,prompt,owner,audioMeta) {
   const turn = element('article','desk-turn');
   turn.dataset.id = id;
   const pendingNode = element('div','desk-pending');
   pendingNode.setAttribute('aria-label', bilingual('正在回应', 'Responding'));
   pendingNode.append(breathingNode());
-  turn.append(element('p','desk-question',prompt),pendingNode);
+  const qNode = element('p','desk-question');
+  paintTurnQuestion(qNode, prompt || (audioMeta ? bilingual('语音消息','Voice message') : ''), audioMeta);
+  turn.append(qNode,pendingNode);
   if (owner) {
     owner.chat=turn;
     showProgress();
@@ -1221,12 +1265,18 @@ async function deskFetch(send,active) {
     }
   }
 }
-async function askDesk(prompt,restore,owner,retry) {
+async function askDesk(prompt,restore,owner,retry,audioClip) {
   if (owner && owner!==current) return;
   const ticket = restore && !retry ? 0 : ++renameRequest;
   const parent = turns.querySelectorAll('[data-answered]');
   const id = restore || requestId();
-  const turn = addTurn(id,prompt,owner);
+  if (!restore) {
+    $('#desk').hidden = false;
+    $('#welcome').hidden = true;
+    document.body.classList.remove('is-empty');
+    window.setBearMood?.('thinking', 0);
+  }
+  const turn = addTurn(id,prompt,owner,audioClip);
   const pending = turn.lastChild;
   const active = () => !owner && !restore && turn.isConnected && turns.lastChild === turn && !location.hash && !goal.value;
   const drop = () => {
@@ -1246,11 +1296,16 @@ async function askDesk(prompt,restore,owner,retry) {
     if (!restore) body={
       ...(owner ? {focus:{id:owner.id,version:owner.version},recent_control:recentControl(owner),selection:contextFor(owner),parent_id:owner.chatParent}
         : {...consumeDeskModes(),parent_id:parent[parent.length-1]?.dataset.id}),
+      ...(audioClip?.audio_b64 ? {
+        audio_b64: audioClip.audio_b64,
+        audio_mime: audioClip.mime || 'audio/wav',
+        audio_duration_ms: audioClip.duration_ms || undefined
+      } : {}),
       prompt,request_id:id,locale,local_time:new Date().toString(),device_status
     };
     let row = body ? await deskFetch(()=>api('/api/desk','POST',body),visible) : await poll();
     body=null;
-    turn.firstChild.textContent = row.prompt;
+    paintTurnQuestion(turn.firstChild, row.prompt, row.audio || audioClip);
     async function settled(receipt) {
       const pollDelays = [18, 32, 55, 95, 160, 260, 420];
       let step = 0;
@@ -1284,6 +1339,7 @@ async function askDesk(prompt,restore,owner,retry) {
     }
     if (!attached()) return;
     if (row.status !== 'done') {
+      if (!restore) window.setBearMood?.('idle', 0);
       pending.className='desk-error finished';
       pending.textContent=row.error || t('failed');
       return;
@@ -1298,10 +1354,21 @@ async function askDesk(prompt,restore,owner,retry) {
     if (row.intent === 'answered') {
       if (owner) owner.chatParent=id;
       turn.dataset.answered = '';
+      if (row.audio) paintTurnQuestion(turn.firstChild, row.prompt, row.audio);
       pending.remove();
       showAnswer(turn,row);
       if (owner) revealReply(turn);
       if (row.remembered && !row.automatic) turn.append(element('small','',t('remembered')));
+      if (!restore) {
+        if (row.remembered_preference || row.memory_action) {
+          void refreshProactiveScenes();
+          window.celebrateBear?.('preference_saved', row.remembered_preference || prompt);
+        } else if (row.multidrive || /便宜|省钱|比价|划算|券|cheaper|coupon|deal/i.test(`${prompt} ${row.answer || ''}`)) {
+          window.celebrateBear?.('money_saved', prompt);
+        } else {
+          window.celebrateBear?.('celebrate', prompt);
+        }
+      }
       if (turn === turns.lastChild) turns.scrollTop = Math.max(0,turn.offsetTop - turns.offsetTop - 16);
       return;
     }
@@ -1344,8 +1411,10 @@ async function askDesk(prompt,restore,owner,retry) {
     }
     const jump=active();
     pending.replaceWith(appResult(row));
+    if (!restore) window.celebrateBear?.('celebrate', row.title || prompt);
     if (jump) openPinnedApp(row.app_id);
   } catch (error) {
+    if (!restore) window.setBearMood?.('idle', 0);
     if (restore && error.status === 404) return drop();
     pending.className = 'desk-error';
     pending.textContent = error.message;
@@ -2914,13 +2983,60 @@ function initSmoothGestures() {
   stage.addEventListener('touchcancel', finishStageSwipe, {passive: true});
 }
 
-$('#composer').addEventListener('submit',safe(async event => {
-  event.preventDefault();
-  const prompt = goal.value.trim();
-  if (dictation || !prompt) return;
+async function dispatchAudioTurn(clip, rawPrompt = '') {
+  if (!clip?.audio_b64) return;
+  if (current) showHome('chat');
   clearEdgeGhost();
   const bar = $('#edge-suggestions');
   if (bar) { bar.replaceChildren(); bar.hidden = true; }
+  const promptText = rawPrompt.trim();
+  await askDesk(promptText, undefined, undefined, undefined, clip);
+}
+window.sendDirectAudioTurn = async clip => {
+  const promptText = goal.value.trim();
+  goal.value = '';
+  goal.oninput();
+  await dispatchAudioTurn(clip, promptText);
+};
+
+$('#audio-file')?.addEventListener('change', safe(async event => {
+  const file = event.target.files?.[0];
+  event.target.value = '';
+  if (!file) return;
+  await window.decodeUploadedAudioFile?.(file);
+  goal.focus({preventScroll: true});
+}));
+
+$('#composer').addEventListener('dragover', event => {
+  if ([...(event.dataTransfer?.items || [])].some(i => i.kind === 'file' && i.type.startsWith('audio/'))) {
+    event.preventDefault();
+  }
+});
+$('#composer').addEventListener('drop', safe(async event => {
+  const file = [...(event.dataTransfer?.files || [])].find(f => f.type.startsWith('audio/') || /\.(wav|mp3|m4a|aac|ogg|flac|webm)$/i.test(f.name));
+  if (!file) return;
+  event.preventDefault();
+  await window.decodeUploadedAudioFile?.(file);
+}));
+
+$('#composer').addEventListener('submit',safe(async event => {
+  event.preventDefault();
+  if (dictation?.isDirectAudio) {
+    dictation.stop();
+    return;
+  }
+  const attachedAudio = window.takePendingAudio?.();
+  const prompt = goal.value.trim();
+  if (dictation || (!prompt && !attachedAudio)) return;
+  clearEdgeGhost();
+  const bar = $('#edge-suggestions');
+  if (bar) { bar.replaceChildren(); bar.hidden = true; }
+  if (attachedAudio) {
+    goal.value = '';
+    goal.oninput();
+    await dispatchAudioTurn(attachedAudio, prompt);
+    return;
+  }
   if (current) {
     const day=revision ? undefined : plannerApi.chatDay(current,prompt);
     current.outbox.items.push({prompt,revision,day});
@@ -2939,7 +3055,8 @@ $('#composer').addEventListener('submit',safe(async event => {
 }));
 goal.oninput = () => {
   showTaskBrief();
-  $('#create').disabled = !!dictation || !goal.value.trim();
+  const directRec = !!dictation?.isDirectAudio;
+  $('#create').disabled = (!!dictation && !directRec) || (!directRec && !goal.value.trim() && !window.hasPendingAudio?.());
   goal.style.height = 'auto';
   goal.style.height = goal.scrollHeight + 'px';
   scheduleEdgePredict();
@@ -3121,11 +3238,174 @@ document.addEventListener('keydown',event => {
     if (deskView!=='apps') {location.hash='apps';window.addEventListener('hashchange',()=>$('#search').focus(),{once:true});} else $('#search').focus();
   }
 });
+let bearMoodTimer = null, bearPopTimer = null, sceneLoadSeq = 0;
+
+function launchScenarioPrompt(promptText) {
+  if (!promptText) return;
+  if (current) showHome('chat');
+  goal.value = promptText;
+  clearEdgeGhost();
+  goal.oninput();
+  $('#composer').requestSubmit();
+}
+
+function showBearWhisper(line, actionLabel = '', actionPrompt = '', showHeaderPop = false) {
+  if (!line) return;
+  const bubble = $('#bear-bubble');
+  const textEl = $('#bear-bubble-text');
+  const actBtn = $('#bear-bubble-action');
+  if (bubble && textEl) {
+    textEl.textContent = line;
+    if (actBtn) {
+      if (actionLabel && actionPrompt) {
+        actBtn.textContent = actionLabel;
+        actBtn.onclick = () => launchScenarioPrompt(actionPrompt);
+        actBtn.hidden = false;
+      } else {
+        actBtn.hidden = true;
+        actBtn.onclick = null;
+      }
+    }
+    bubble.hidden = false;
+  }
+  const pop = $('#brand-bear-pop');
+  const welcomeHidden = $('#welcome')?.hidden !== false || !!current;
+  if (pop) {
+    if (welcomeHidden && (showHeaderPop || actionLabel === '')) {
+      clearTimeout(bearPopTimer);
+      pop.textContent = line;
+      pop.hidden = false;
+      bearPopTimer = setTimeout(() => {
+        pop.hidden = true;
+      }, 3200);
+    } else if (!welcomeHidden) {
+      clearTimeout(bearPopTimer);
+      pop.hidden = true;
+    }
+  }
+}
+
+function setBearMood(mood = 'idle', durationMs = 0) {
+  clearTimeout(bearMoodTimer);
+  const prev = document.body.dataset.bearMood;
+  if ((mood === 'celebrate' || mood === 'pet') && prev === mood) {
+    document.body.dataset.bearMood = 'idle';
+    void document.body.offsetWidth;
+  }
+  document.body.dataset.bearMood = mood;
+  const stage = $('#welcome-bear-stage');
+  if (stage) stage.dataset.bearMood = mood;
+  if (durationMs > 0) {
+    bearMoodTimer = setTimeout(() => {
+      if (document.body.dataset.bearMood === mood) {
+        const next = dictation?.isDirectAudio ? 'listening' : 'idle';
+        document.body.dataset.bearMood = next;
+        if (stage) stage.dataset.bearMood = next;
+      }
+    }, durationMs);
+  }
+}
+window.setBearMood = setBearMood;
+
+async function requestBearReaction(eventKind, contextText = '', showHeaderPop = false) {
+  try {
+    const res = await api('/api/edge/bear', 'POST', {
+      event: eventKind,
+      context: String(contextText || '').slice(0, 120) || undefined,
+      hour: new Date().getHours(),
+      locale
+    });
+    if (res?.line) {
+      showBearWhisper(
+        res.line,
+        res.action_label || '',
+        res.action_prompt || '',
+        showHeaderPop
+      );
+    }
+    return res;
+  } catch {
+    return null;
+  }
+}
+
+function celebrateBear(eventKind = 'celebrate', contextText = '') {
+  setBearMood('celebrate', 1050);
+  void requestBearReaction(eventKind, contextText, true);
+}
+window.celebrateBear = celebrateBear;
+
+function petBear(originSource = 'welcome') {
+  setBearMood('pet', 760);
+  void requestBearReaction('tap', '', originSource === 'header');
+}
+window.petBear = petBear;
+
+async function refreshProactiveScenes() {
+  const quick = $('#quick');
+  if (!quick) return;
+  const seq = ++sceneLoadSeq;
+  try {
+    const data = await api('/api/edge/scenes', 'POST', {
+      hour: new Date().getHours(),
+      locale
+    });
+    if (seq !== sceneLoadSeq || !data) return;
+    const scenes = Array.isArray(data.scenes) ? data.scenes.slice(0, 4) : [];
+    quick.replaceChildren();
+    for (const card of scenes) {
+      const btn = button('', 'starter scene-card' + (card.personalized ? ' is-personalized' : ''), () => {
+        launchScenarioPrompt(card.prompt);
+      });
+      btn.dataset.sceneId = card.id || '';
+      const meta = element('span', 'scene-meta');
+      meta.append(element('span', 'scene-tag', card.scene || ''));
+      if (card.personalized) {
+        meta.append(element('span', 'scene-pref-pill', bilingual('已记偏好', 'Saved taste')));
+      }
+      btn.append(
+        meta,
+        element('span', 'scene-title', card.title || ''),
+        element('span', 'scene-hint', card.hint || '')
+      );
+      quick.append(btn);
+    }
+    if (data.bear_line && document.body.dataset.bearMood !== 'celebrate') {
+      showBearWhisper(data.bear_line, '', '', false);
+    }
+  } catch { /* keep welcome clean if offline */ }
+}
+window.refreshProactiveScenes = refreshProactiveScenes;
+
+function initBearInteractions() {
+  setBearMood('idle', 0);
+  const welcomeBear = $('#welcome-bear');
+  if (welcomeBear) {
+    welcomeBear.addEventListener('click', () => petBear('welcome'));
+  }
+  const brandBear = $('#brand-bear');
+  if (brandBear) {
+    brandBear.addEventListener('click', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      petBear('header');
+    });
+    brandBear.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        event.stopPropagation();
+        petBear('header');
+      }
+    });
+  }
+}
+
 window.addEventListener('hashchange',safe(()=>route()));
 initStudio();
 initPersonal();
 initGallery();
 initSmoothGestures();
+initBearInteractions();
 startLauncher();
 followRuns();
 language();
