@@ -905,6 +905,12 @@ async function routeInner(loaded) {
   showProgress();
   renderGallery();
   rememberApp(id);
+  if (current.polished && typeof current.polished === 'object') {
+    const note = locale === 'en' ? current.polished.note_en : current.polished.note_zh;
+    delete current.polished;
+    void flag(id, 'polished', false).catch(() => {});
+    window.celebrateBear?.('app_polished', note || current.spec?.title || '');
+  }
   if (hasConflicts(id)) conflictsDrawer();
   else if (current.outbox.items.length) void sendNext();
   else if (pinHelpFor===id) {pinHelpFor=null; await manage(true);}
@@ -1174,6 +1180,9 @@ function showAnswer(turn,row) {
     );
   }
   if (row.widget) turn.append(inlineResult(row.widget));
+  if (row.ui && typeof window.renderIntelligentUi === 'function') {
+    turn.append(window.renderIntelligentUi(row.ui, row));
+  }
   if (row.multidrive && typeof renderMultidriveDigest === 'function') turn.append(renderMultidriveDigest(row.multidrive));
   if (row.connection) renderConnectionCard(turn,row);
   else if (!row.memory_action && (row.tools?.length || row.trace_id)) showResult(turn,row,true);
@@ -2058,15 +2067,34 @@ async function memoryDrawer() {
   toggle.onchange = () => update({learning:toggle.checked});
   learning.append(element('span','',tr('记住并使用我的偏好','Remember and use my preferences')),toggle);
   const hint = element('p','link-hint');
+  const portrait = element('div','care-portrait');
   const list = element('div','memory-list');
   const feedback = element('p','memory-feedback');
   feedback.setAttribute('role','status');
-  panel.replaceChildren(learning,hint,feedback,list);
+  panel.replaceChildren(learning,hint,feedback,portrait,list);
   function render() {
     toggle.checked = state.learning;
     hint.textContent = state.learning
       ? tr('想换个做法，直接告诉我就好。比如「以后回答短一点」。','Just tell me what works for you. Try “Keep your answers short from now on.”')
       : tr('已暂停。我不会记下或使用这些偏好。','Paused. I won’t learn or use these preferences.');
+    portrait.replaceChildren();
+    if (state.learning && Array.isArray(state.portrait) && state.portrait.length) {
+      portrait.hidden = false;
+      for (const grp of state.portrait) {
+        const block = element('section', 'care-portrait-group');
+        block.append(
+          element('h4', 'care-portrait-title', locale === 'en' ? (grp.label_en || grp.label_zh) : (grp.label_zh || grp.label_en))
+        );
+        const chips = element('div', 'care-portrait-chips');
+        for (const item of grp.items || []) {
+          chips.append(element('span', 'care-portrait-chip', item));
+        }
+        block.append(chips);
+        portrait.append(block);
+      }
+    } else {
+      portrait.hidden = true;
+    }
     list.replaceChildren();
     for (const rule of state.rules) {
       const row = element('div','memory-rule');
@@ -3341,6 +3369,113 @@ function petBear(originSource = 'welcome') {
 }
 window.petBear = petBear;
 
+let activeSceneLens = 'for-you';
+let cachedScenesPayload = null;
+
+function sceneDomainIcon(category) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '13');
+  svg.setAttribute('height', '13');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  const paths = {
+    mail: ['M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z', 'm22 7-10 6L2 7'],
+    business: ['m22 7-8.5 8.5-5-5L2 17', 'M16 7h6v6'],
+    schedule: ['M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z', 'M12 6v6l4 2'],
+    coffee: ['M17 8h1a4 4 0 1 1 0 8h-1', 'M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z'],
+    meal: ['M4 11h16a1 1 0 0 1 1 1v.5a7.5 7.5 0 0 1-15 0V12a1 1 0 0 1 1-1z', 'M12 4v4'],
+    shopping: ['M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z', 'M3 6h18', 'M16 10a4 4 0 0 1-8 0'],
+    travel: ['M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z'],
+  };
+  for (const d of paths[category] || paths.coffee) {
+    const p = document.createElementNS(ns, 'path');
+    p.setAttribute('d', d);
+    svg.append(p);
+  }
+  return svg;
+}
+
+function paintProactiveScenes(data) {
+  const quick = $('#quick');
+  if (!quick || !data) return;
+  cachedScenesPayload = data;
+
+  const careStrip = $('#care-strip');
+  if (careStrip) {
+    const items = Array.isArray(data.care_items) ? data.care_items.filter(Boolean) : [];
+    careStrip.replaceChildren();
+    if (items.length) {
+      careStrip.hidden = false;
+      const btn = button('', 'care-strip-btn', safe(memoryDrawer));
+      btn.append(element('span', 'care-strip-label', data.care_summary || bilingual('替你放在心上', 'Kept in mind')));
+      const chips = element('span', 'care-strip-chips');
+      for (const item of items.slice(0, 3)) {
+        chips.append(element('span', 'care-chip', item));
+      }
+      btn.append(chips);
+      careStrip.append(btn);
+    } else {
+      careStrip.hidden = true;
+    }
+  }
+
+  const lensBar = $('#scene-lenses');
+  const lenses = Array.isArray(data.lenses) ? data.lenses : [];
+  if (lensBar) {
+    lensBar.replaceChildren();
+    if (lenses.length > 1) {
+      lensBar.hidden = false;
+      for (const lens of lenses) {
+        const isSel = lens.id === activeSceneLens;
+        const tab = button(lens.label, 'scene-lens-pill' + (isSel ? ' is-active' : ''), () => {
+          if (activeSceneLens === lens.id) return;
+          activeSceneLens = lens.id;
+          paintProactiveScenes(cachedScenesPayload);
+        });
+        tab.dataset.lensId = lens.id;
+        tab.setAttribute('role', 'tab');
+        tab.setAttribute('aria-selected', String(isSel));
+        lensBar.append(tab);
+      }
+    } else {
+      lensBar.hidden = true;
+    }
+  }
+
+  const allPool = Array.isArray(data.all_scenes) && data.all_scenes.length ? data.all_scenes : (data.scenes || []);
+  const scenes = activeSceneLens === 'for-you'
+    ? (Array.isArray(data.scenes) ? data.scenes.slice(0, 4) : [])
+    : allPool.filter(c => c.lens === activeSceneLens).slice(0, 4);
+
+  quick.replaceChildren();
+  for (const card of scenes) {
+    const btn = button('', 'starter scene-card' + (card.personalized ? ' is-personalized' : ''), () => {
+      launchScenarioPrompt(card.prompt);
+    });
+    btn.dataset.sceneId = card.id || '';
+    btn.dataset.lens = card.lens || '';
+    const meta = element('span', 'scene-meta');
+    const tagWrap = element('span', 'scene-tag');
+    tagWrap.append(sceneDomainIcon(card.category), element('span', '', card.scene || ''));
+    meta.append(tagWrap);
+    if (card.personalized) {
+      meta.append(element('span', 'scene-pref-pill', bilingual('懂你偏好', 'Tailored')));
+    }
+    btn.append(
+      meta,
+      element('span', 'scene-title', card.title || ''),
+      element('span', 'scene-hint', card.hint || '')
+    );
+    quick.append(btn);
+  }
+}
+
 async function refreshProactiveScenes() {
   const quick = $('#quick');
   if (!quick) return;
@@ -3351,25 +3486,7 @@ async function refreshProactiveScenes() {
       locale
     });
     if (seq !== sceneLoadSeq || !data) return;
-    const scenes = Array.isArray(data.scenes) ? data.scenes.slice(0, 4) : [];
-    quick.replaceChildren();
-    for (const card of scenes) {
-      const btn = button('', 'starter scene-card' + (card.personalized ? ' is-personalized' : ''), () => {
-        launchScenarioPrompt(card.prompt);
-      });
-      btn.dataset.sceneId = card.id || '';
-      const meta = element('span', 'scene-meta');
-      meta.append(element('span', 'scene-tag', card.scene || ''));
-      if (card.personalized) {
-        meta.append(element('span', 'scene-pref-pill', bilingual('已记偏好', 'Saved taste')));
-      }
-      btn.append(
-        meta,
-        element('span', 'scene-title', card.title || ''),
-        element('span', 'scene-hint', card.hint || '')
-      );
-      quick.append(btn);
-    }
+    paintProactiveScenes(data);
     if (data.bear_line && document.body.dataset.bearMood !== 'celebrate') {
       showBearWhisper(data.bear_line, '', '', false);
     }

@@ -51,6 +51,7 @@ async function renderA2ui(page, context) {
       if (name === '/app.js') return route.fulfill({contentType:'text/javascript',body:input.js});
       if (name === '/planners.js') return route.fulfill({contentType:'text/javascript',body:input.planners});
       if (name === '/planners.css') return route.fulfill({contentType:'text/css',body:input.plannersCss});
+      if (name === '/live-ui.js') return route.fulfill({contentType:'text/javascript',body:input.liveUi || ''});
       if (name === '/personal.js') return route.fulfill({contentType:'text/javascript',body:input.personal});
       if (name === '/hub.js') return route.fulfill({contentType:'text/javascript',body:input.hub});
       if (name === '/hub.css') return route.fulfill({contentType:'text/css',body:input.hubCss});

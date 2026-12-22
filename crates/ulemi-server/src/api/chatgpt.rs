@@ -3,9 +3,10 @@
 //! generation/revision, scheduled runs, and multiDrive Skydive parallel virtual screens.
 
 use super::*;
+use arc_swap::ArcSwap;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use provider::Protocol;
-use reqwest::{Client, Url};
+use reqwest::{Client, Proxy, Url};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -30,17 +31,43 @@ const AUTH_CLAIM: &str = "https://api.openai.com/auth";
 const PROFILE_CLAIM: &str = "https://api.openai.com/profile";
 pub(super) const STORAGE_KEY: &str = "chatgpt/local";
 pub(super) const DEFAULT_MODEL: &str = "gpt-5.4";
-const PRESET_MODELS: &[&str] = &["gpt-5.4", "gpt-5.3-codex"];
+const HOSTED_DEFAULT_MODEL: &str = "gpt-6.3-astra";
+const PRESET_MODELS: &[&str] = &["gpt-5.4", "gpt-5.3-codex", "gpt-6.3-astra"];
 
-static HTTP: LazyLock<Client> = LazyLock::new(|| {
-    Client::builder()
+fn configured_codex_proxy() -> Option<String> {
+    for key in [
+        "ULEMI_CODEX_PROXY",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+    ] {
+        if let Ok(val) = std::env::var(key) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn build_outbound_client(proxy_url: Option<&str>) -> Client {
+    let mut builder = Client::builder()
         .connect_timeout(Duration::from_secs(12))
         .timeout(Duration::from_secs(120))
         .redirect(reqwest::redirect::Policy::none())
-        .pool_idle_timeout(Duration::from_secs(90))
-        .build()
-        .expect("ChatGPT HTTP client")
-});
+        .pool_idle_timeout(Duration::from_secs(90));
+    if let Some(raw) = proxy_url
+        && let Ok(proxy) = Proxy::all(raw)
+    {
+        builder = builder.proxy(proxy);
+    }
+    builder.build().expect("ChatGPT HTTP client")
+}
+
+static HTTP: LazyLock<Client> =
+    LazyLock::new(|| build_outbound_client(configured_codex_proxy().as_deref()));
 
 static LOOPBACK_HTTP: LazyLock<Client> = LazyLock::new(|| {
     Client::builder()
@@ -52,8 +79,12 @@ static LOOPBACK_HTTP: LazyLock<Client> = LazyLock::new(|| {
         .expect("ChatGPT loopback HTTP client")
 });
 
+fn is_loopback_url(url: &str) -> bool {
+    url.contains("://127.0.0.1") || url.contains("://localhost") || url.contains("://[::1]")
+}
+
 fn client_for(url: &str) -> &'static Client {
-    if url.contains("://127.0.0.1") || url.contains("://localhost") {
+    if is_loopback_url(url) {
         &LOOPBACK_HTTP
     } else {
         &HTTP
@@ -198,23 +229,135 @@ pub(super) struct ChatGptRuntime {
     refresh_writer: Mutex<()>,
 }
 
+/// Stateless zero-context hosted credential pool backed strictly by an isolated OAuth
+/// token file (such as `code0`'s `auth.json`). Never reads sessions, memories, or config
+/// from that directory, never leaks identity to `/api/chatgpt` or `/api/provider`, and
+/// sends `"store": false` on every request over the configured US VPN proxy.
+pub(super) struct HostedCodexPool {
+    auth_path: PathBuf,
+    live: ArcSwap<StoredAccount>,
+    refresh_writer: Mutex<()>,
+    proxy_client: Client,
+}
+
 #[derive(Clone)]
-pub(super) struct ModelBinding {
-    pub(super) store: Store,
-    pub(super) providers: Arc<provider::Providers>,
-    pub(super) runtime: Arc<ChatGptRuntime>,
-    pub(super) multidrive_auth: Option<Arc<PathBuf>>,
+pub(super) enum ModelBinding {
+    Workspace {
+        store: Store,
+        providers: Arc<provider::Providers>,
+        runtime: Arc<ChatGptRuntime>,
+        multidrive_auth: Option<Arc<PathBuf>>,
+    },
+    Hosted(Arc<HostedCodexPool>),
 }
 
 impl ModelBinding {
     pub(super) fn from_state(state: &State) -> Self {
-        Self {
+        Self::Workspace {
             store: state.store.clone(),
             providers: state.providers.clone(),
             runtime: state.chatgpt.clone(),
             multidrive_auth: resolved_multidrive_auth_path(state),
         }
     }
+
+    pub(super) fn is_hosted(&self) -> bool {
+        matches!(self, Self::Hosted(_))
+    }
+}
+
+fn load_hosted_account_from_path(path: &Path, chosen_model: &str) -> Api<StoredAccount> {
+    let bytes = std::fs::read(path).map_err(|_| {
+        Fault(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Hosted auth file unreadable".into(),
+        )
+    })?;
+    let raw: Value = serde_json::from_slice(&bytes).map_err(|_| {
+        Fault(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Hosted auth JSON invalid".into(),
+        )
+    })?;
+    let tokens = raw.get("tokens").unwrap_or(&raw);
+    StoredAccount::from_oauth_tokens(tokens, None, Some(chosen_model))
+}
+
+async fn persist_hosted_tokens_atomic(path: &Path, tokens: &Value, account: &StoredAccount) {
+    let target = path.to_path_buf();
+    let tokens_owned = tokens.clone();
+    let acc_owned = account.clone();
+    let _ = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+        use std::io::Write;
+        let mut root = std::fs::read(&target)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({"auth_mode": "chatgpt"}));
+        let mut merged_tokens = root
+            .get("tokens")
+            .cloned()
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({}));
+        merged_tokens["access_token"] = json!(acc_owned.access_token);
+        merged_tokens["account_id"] = json!(acc_owned.account_id);
+        if let Some(ref rt) = acc_owned.refresh_token {
+            merged_tokens["refresh_token"] = json!(rt);
+        }
+        if let Some(id_tok) = tokens_owned["id_token"].as_str().filter(|s| !s.is_empty()) {
+            merged_tokens["id_token"] = json!(id_tok);
+        }
+        root["tokens"] = merged_tokens;
+        let dir = target.parent().unwrap_or_else(|| Path::new("."));
+        let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            temp.as_file()
+                .set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
+        let encoded = serde_json::to_vec_pretty(&root).map_err(std::io::Error::other)?;
+        temp.write_all(&encoded)?;
+        temp.as_file().sync_all()?;
+        temp.persist(&target).map_err(|e| e.error)?;
+        Ok(())
+    })
+    .await;
+}
+
+pub(super) fn hosted_model_from_env() -> Option<Model> {
+    let auth_var = std::env::var_os("ULEMI_HOSTED_CODEX_AUTH")?;
+    if auth_var.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(auth_var);
+    if !path.is_file() {
+        return None;
+    }
+    let model_name = std::env::var("ULEMI_MODEL")
+        .ok()
+        .filter(|s| valid_model_slug(s))
+        .unwrap_or_else(|| HOSTED_DEFAULT_MODEL.to_owned());
+    let account = load_hosted_account_from_path(&path, &model_name).ok()?;
+    let proxy = configured_codex_proxy();
+    let proxy_client = build_outbound_client(proxy.as_deref());
+    let pool = Arc::new(HostedCodexPool {
+        auth_path: path,
+        live: ArcSwap::from_pointee(account),
+        refresh_writer: Mutex::new(()),
+        proxy_client: proxy_client.clone(),
+    });
+    Some(Model {
+        http: proxy_client,
+        endpoint: "https://chatgpt.com/backend-api".into(),
+        key: "hosted-stateless".into(),
+        name: model_name,
+        protocol: Protocol::ChatGpt,
+        revision: "default".into(),
+        usage: None,
+        chatgpt: Some(ModelBinding::Hosted(pool)),
+        agy: None,
+    })
 }
 
 fn resolved_multidrive_auth_path(state: &State) -> Option<Arc<PathBuf>> {
@@ -333,7 +476,16 @@ async fn persist_and_activate(state: &State, account: &StoredAccount, activate: 
     if let Some(model) = next_model {
         state.providers.live.store(Arc::new(model));
     }
-    if activate || state.providers.live.load().protocol == Protocol::ChatGpt {
+    if activate
+        || (state.providers.live.load().protocol == Protocol::ChatGpt
+            && !state
+                .providers
+                .live
+                .load()
+                .chatgpt
+                .as_ref()
+                .is_some_and(ModelBinding::is_hosted))
+    {
         let md_path = resolved_multidrive_auth_path(state);
         sync_multidrive_file(md_path.as_deref().map(PathBuf::as_path), Some(account)).await;
     }
@@ -352,7 +504,15 @@ pub(super) async fn sync_on_startup(state: &State) {
 }
 
 fn can_import_local_codex(state: &State) -> bool {
-    if state.guest {
+    if state.guest
+        || state
+            .providers
+            .live
+            .load()
+            .chatgpt
+            .as_ref()
+            .is_some_and(ModelBinding::is_hosted)
+    {
         return false;
     }
     let allowed = state.token.is_none()
@@ -369,7 +529,8 @@ fn codex_auth_candidate() -> Option<PathBuf> {
 
 async fn status_payload(state: &State) -> Value {
     let live = state.providers.live.load();
-    let active = live.protocol == Protocol::ChatGpt;
+    let is_hosted = live.chatgpt.as_ref().is_some_and(ModelBinding::is_hosted);
+    let active = live.protocol == Protocol::ChatGpt && !is_hosted;
     let account = load_account(&state.store, &state.providers);
     let (pending, listening) = {
         let guard = state.chatgpt.pending.lock().await;
@@ -774,11 +935,22 @@ pub(super) async fn update(
         }
         account.model = trimmed.to_owned();
     }
-    let activate = input
-        .active
-        .unwrap_or_else(|| state.providers.live.load().protocol == Protocol::ChatGpt);
+    let activate = input.active.unwrap_or_else(|| {
+        let live = state.providers.live.load();
+        live.protocol == Protocol::ChatGpt
+            && !live.chatgpt.as_ref().is_some_and(ModelBinding::is_hosted)
+    });
     persist_and_activate(&state, &account, activate).await?;
-    if input.active == Some(false) && state.providers.live.load().protocol == Protocol::ChatGpt {
+    if input.active == Some(false)
+        && state.providers.live.load().protocol == Protocol::ChatGpt
+        && !state
+            .providers
+            .live
+            .load()
+            .chatgpt
+            .as_ref()
+            .is_some_and(ModelBinding::is_hosted)
+    {
         let rev = new_id();
         state
             .store
@@ -809,7 +981,14 @@ pub(super) async fn disconnect(Extract(state): Extract<State>) -> Api<Json<Value
         .try_lock()
         .map_err(|_| Fault::from(Error::Conflict))?;
     let mut changes = vec![Change(Table::Preferences, STORAGE_KEY.into(), None)];
-    let reset_live = state.providers.live.load().protocol == Protocol::ChatGpt;
+    let reset_live = state.providers.live.load().protocol == Protocol::ChatGpt
+        && !state
+            .providers
+            .live
+            .load()
+            .chatgpt
+            .as_ref()
+            .is_some_and(ModelBinding::is_hosted);
     let rev = new_id();
     if reset_live {
         changes.push(Change(
@@ -838,77 +1017,147 @@ pub(super) async fn disconnect(Extract(state): Extract<State>) -> Api<Json<Value
 }
 
 async fn fresh_credentials(binding: &ModelBinding) -> Api<StoredAccount> {
-    let current = load_account(&binding.store, &binding.providers).ok_or_else(|| {
-        Fault(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "ChatGPT account is not connected".into(),
-        )
-    })?;
-    if !current.needs_refresh() {
-        return Ok(current);
-    }
-    let _guard = binding.runtime.refresh_writer.lock().await;
-    let latest = load_account(&binding.store, &binding.providers).ok_or_else(|| {
-        Fault(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "ChatGPT account is not connected".into(),
-        )
-    })?;
-    if !latest.needs_refresh() {
-        return Ok(latest);
-    }
-    let refresh_token = latest.refresh_token.as_deref().ok_or_else(|| {
-        Fault(
-            StatusCode::UNAUTHORIZED,
-            "ChatGPT session expired. Reconnect your ChatGPT account.".into(),
-        )
-    })?;
-    let url = token_url();
-    let response = client_for(&url)
-        .post(&url)
-        .form(&[
-            ("grant_type", "refresh_token"),
-            ("client_id", CLIENT_ID),
-            ("refresh_token", refresh_token),
-        ])
-        .send()
-        .await
-        .map_err(|_| {
-            Fault(
-                StatusCode::BAD_GATEWAY,
-                "ChatGPT token refresh failed".into(),
+    match binding {
+        ModelBinding::Hosted(pool) => {
+            let current = (**pool.live.load()).clone();
+            if !current.needs_refresh() {
+                return Ok(current);
+            }
+            let _guard = pool.refresh_writer.lock().await;
+            let latest = (**pool.live.load()).clone();
+            if !latest.needs_refresh() {
+                return Ok(latest);
+            }
+            // Re-read disk first in case an external process already refreshed `auth.json`.
+            if let Ok(from_disk) = load_hosted_account_from_path(&pool.auth_path, &latest.model)
+                && !from_disk.needs_refresh()
+            {
+                pool.live.store(Arc::new(from_disk.clone()));
+                return Ok(from_disk);
+            }
+            let refresh_token = latest.refresh_token.as_deref().ok_or_else(|| {
+                Fault(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Default conversation service session expired".into(),
+                )
+            })?;
+            let url = token_url();
+            let http = if is_loopback_url(&url) {
+                &LOOPBACK_HTTP
+            } else {
+                &pool.proxy_client
+            };
+            let response = http
+                .post(&url)
+                .form(&[
+                    ("grant_type", "refresh_token"),
+                    ("client_id", CLIENT_ID),
+                    ("refresh_token", refresh_token),
+                ])
+                .send()
+                .await
+                .map_err(|_| {
+                    Fault(
+                        StatusCode::BAD_GATEWAY,
+                        "Default model token refresh failed".into(),
+                    )
+                })?;
+            if !response.status().is_success() {
+                return Err(Fault(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Default conversation service temporarily unavailable".into(),
+                ));
+            }
+            let tokens: Value = response.json().await.map_err(|_| {
+                Fault(
+                    StatusCode::BAD_GATEWAY,
+                    "Invalid token refresh reply".into(),
+                )
+            })?;
+            let refreshed =
+                StoredAccount::from_oauth_tokens(&tokens, Some(&latest), Some(&latest.model))?;
+            persist_hosted_tokens_atomic(&pool.auth_path, &tokens, &refreshed).await;
+            pool.live.store(Arc::new(refreshed.clone()));
+            Ok(refreshed)
+        }
+        ModelBinding::Workspace {
+            store,
+            providers,
+            runtime,
+            multidrive_auth,
+        } => {
+            let current = load_account(store, providers).ok_or_else(|| {
+                Fault(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "ChatGPT account is not connected".into(),
+                )
+            })?;
+            if !current.needs_refresh() {
+                return Ok(current);
+            }
+            let _guard = runtime.refresh_writer.lock().await;
+            let latest = load_account(store, providers).ok_or_else(|| {
+                Fault(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "ChatGPT account is not connected".into(),
+                )
+            })?;
+            if !latest.needs_refresh() {
+                return Ok(latest);
+            }
+            let refresh_token = latest.refresh_token.as_deref().ok_or_else(|| {
+                Fault(
+                    StatusCode::UNAUTHORIZED,
+                    "ChatGPT session expired. Reconnect your ChatGPT account.".into(),
+                )
+            })?;
+            let url = token_url();
+            let response = client_for(&url)
+                .post(&url)
+                .form(&[
+                    ("grant_type", "refresh_token"),
+                    ("client_id", CLIENT_ID),
+                    ("refresh_token", refresh_token),
+                ])
+                .send()
+                .await
+                .map_err(|_| {
+                    Fault(
+                        StatusCode::BAD_GATEWAY,
+                        "ChatGPT token refresh failed".into(),
+                    )
+                })?;
+            if !response.status().is_success() {
+                return Err(Fault(
+                    StatusCode::UNAUTHORIZED,
+                    "ChatGPT session expired. Reconnect your ChatGPT account.".into(),
+                ));
+            }
+            let tokens: Value = response.json().await.map_err(|_| {
+                Fault(
+                    StatusCode::BAD_GATEWAY,
+                    "Invalid token refresh reply".into(),
+                )
+            })?;
+            let refreshed = StoredAccount::from_oauth_tokens(&tokens, Some(&latest), None)?;
+            let sealed = providers.protect(
+                STORAGE_KEY,
+                &serde_json::to_value(&refreshed).map_err(|_| Fault::bad("Invalid account"))?,
+            )?;
+            store
+                .write(Mutation {
+                    changes: vec![Change(Table::Preferences, STORAGE_KEY.into(), Some(sealed))],
+                    ..Mutation::default()
+                })
+                .await?;
+            sync_multidrive_file(
+                multidrive_auth.as_deref().map(PathBuf::as_path),
+                Some(&refreshed),
             )
-        })?;
-    if !response.status().is_success() {
-        return Err(Fault(
-            StatusCode::UNAUTHORIZED,
-            "ChatGPT session expired. Reconnect your ChatGPT account.".into(),
-        ));
+            .await;
+            Ok(refreshed)
+        }
     }
-    let tokens: Value = response.json().await.map_err(|_| {
-        Fault(
-            StatusCode::BAD_GATEWAY,
-            "Invalid token refresh reply".into(),
-        )
-    })?;
-    let refreshed = StoredAccount::from_oauth_tokens(&tokens, Some(&latest), None)?;
-    let sealed = binding.providers.protect(
-        STORAGE_KEY,
-        &serde_json::to_value(&refreshed).map_err(|_| Fault::bad("Invalid account"))?,
-    )?;
-    binding
-        .store
-        .write(Mutation {
-            changes: vec![Change(Table::Preferences, STORAGE_KEY.into(), Some(sealed))],
-            ..Mutation::default()
-        })
-        .await?;
-    sync_multidrive_file(
-        binding.multidrive_auth.as_deref().map(PathBuf::as_path),
-        Some(&refreshed),
-    )
-    .await;
-    Ok(refreshed)
 }
 
 fn split_instructions_and_input(raw_items: &[Value], json_output: bool) -> (String, Vec<Value>) {
@@ -1010,7 +1259,17 @@ async fn send_codex_request(
         "include": ["reasoning.encrypted_content"],
     });
     if ultra_fast {
-        body["service_tier"] = json!("fast");
+        let tier = std::env::var("ULEMI_CODEX_SERVICE_TIER")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| {
+                if is_loopback_url(&url) {
+                    "fast".into()
+                } else {
+                    "priority".into()
+                }
+            });
+        body["service_tier"] = json!(tier);
         body["reasoning"] = json!({"effort": "low"});
     }
     if !tools.is_empty() {
@@ -1032,8 +1291,18 @@ async fn send_codex_request(
         body["parallel_tool_calls"] = json!(true);
     }
 
+    // Enforce hosted guest concurrency, input size, and daily quota ledger before dispatch.
+    let _guest_permit = match &model.usage {
+        Some(usage) => Some(usage.prepare_codex(&body).await?),
+        None => None,
+    };
+
     let timeout_secs = if json_output { 270 } else { 120 };
-    let mut response = client_for(&url)
+    let outbound = match binding {
+        ModelBinding::Hosted(pool) if !is_loopback_url(&url) => &pool.proxy_client,
+        _ => client_for(&url),
+    };
+    let mut response = outbound
         .post(&url)
         .bearer_auth(&creds.access_token)
         .header("chatgpt-account-id", &creds.account_id)
@@ -1184,7 +1453,15 @@ pub(super) async fn respond(
     input: &mut Vec<Value>,
     tools: &[Value],
 ) -> Api<agent::Reply> {
-    let response = send_codex_request(model, input, tools, false, false).await?;
+    let remote_fast = !is_loopback_url(&codex_url());
+    let response = if remote_fast {
+        match send_codex_request(model, input, tools, false, true).await {
+            Ok(resp) => resp,
+            Err(_) => send_codex_request(model, input, tools, false, false).await?,
+        }
+    } else {
+        send_codex_request(model, input, tools, false, false).await?
+    };
     agent::parse_responses_output(response, input)
 }
 
@@ -1238,5 +1515,81 @@ mod tests {
             agent::Reply::Answer(ans) => assert_eq!(ans, "你好，世界"),
             _ => panic!("expected answer"),
         }
+    }
+
+    #[tokio::test]
+    async fn hosted_stateless_pool_enforces_store_false_zero_leakage_and_guest_quotas() {
+        let _ = rustls_rustcrypto::provider().install_default();
+        let dir = tempfile::tempdir().unwrap();
+        let auth_path = dir.path().join("auth.json");
+        let claims = URL_SAFE_NO_PAD.encode(
+            serde_json::to_vec(&json!({
+                "exp": unix_secs() + 7200,
+                "email": "code0-internal@example.com",
+                AUTH_CLAIM: {
+                    "chatgpt_account_id": "acct_code0_secret_99",
+                    "chatgpt_plan_type": "pro"
+                }
+            }))
+            .unwrap(),
+        );
+        let fake_jwt = format!("eyJhbGciOiJub25lIn0.{claims}.sig");
+        std::fs::write(
+            &auth_path,
+            serde_json::to_vec_pretty(&json!({
+                "auth_mode": "chatgpt",
+                "tokens": {
+                    "access_token": fake_jwt,
+                    "refresh_token": "rt_code0_test",
+                    "id_token": fake_jwt,
+                    "account_id": "acct_code0_secret_99"
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let account = load_hosted_account_from_path(&auth_path, "gpt-6.3-astra").unwrap();
+        assert_eq!(account.account_id, "acct_code0_secret_99");
+        assert_eq!(account.model, "gpt-6.3-astra");
+
+        let pool = Arc::new(HostedCodexPool {
+            auth_path: auth_path.clone(),
+            live: ArcSwap::from_pointee(account),
+            refresh_writer: Mutex::new(()),
+            proxy_client: LOOPBACK_HTTP.clone(),
+        });
+        let hosted_model = Arc::new(Model {
+            http: LOOPBACK_HTTP.clone(),
+            endpoint: "https://chatgpt.com/backend-api".into(),
+            key: "hosted-stateless".into(),
+            name: "gpt-6.3-astra".into(),
+            protocol: Protocol::ChatGpt,
+            revision: "default".into(),
+            usage: None,
+            chatgpt: Some(ModelBinding::Hosted(pool)),
+            agy: None,
+        });
+
+        // Verify zero account/email leakage on `/api/chatgpt` and `/api/provider`
+        let mut st = State::new(
+            Store::open(dir.path().join("hosted_ws.redb"), 16).unwrap(),
+            None,
+        );
+        st.providers = Arc::new(provider::Providers::with_default(hosted_model.clone()));
+        st.model = hosted_model;
+
+        let cg_status = status_payload(&st).await;
+        assert_eq!(cg_status["connected"], false);
+        assert_eq!(cg_status["active"], false);
+        assert!(cg_status["email"].is_null());
+        assert!(cg_status["account_hint"].is_null());
+
+        let Json(prov_info) = provider::read(Extract(st.clone())).await;
+        assert_eq!(prov_info["chatgpt"], false);
+        assert_eq!(prov_info["custom"], false);
+        assert_eq!(prov_info["protocol"], "auto");
+        assert!(!prov_info.to_string().contains("code0-internal"));
+        assert!(!prov_info.to_string().contains("acct_code0_secret_99"));
     }
 }

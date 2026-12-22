@@ -754,6 +754,46 @@ test('On-device Gemma 4 predictive input, direct 16 kHz audio input, everyday hi
       return;
     }
 
+    if (raw.includes('这单客户报价')) {
+      assert.ok(
+        raw.includes('跨境家居生意') && raw.includes('35%'),
+        'Business identity and margin redline must be modeled and injected on the same turn'
+      );
+      const callItem = {
+        type: 'function_call',
+        id: 'fc_ui_1',
+        call_id: 'call_show_ui_1',
+        name: 'show_ui',
+        status: 'completed',
+        arguments: JSON.stringify({
+          answer: '已结合你的跨境家居毛利线备好即时报价与跟进面板，可直接拖动价格或切换回信语气：',
+          program: [
+            'root = Card([head, kpis, sliders, toneSeg, draftCard, chart, tbl], "soft", 3, 4)',
+            '$price = 200',
+            '$cost = 110',
+            '$discount = 0',
+            '$tone = "温和干练"',
+            'net = @Round($price * (1 - $discount / 100), 1)',
+            'margin = @Round((net - $cost) / net * 100, 1)',
+            'head = Row([Title("跨境家居报价与回信台", "md"), Spacer(), Badge(margin >= 35 ? "守住利润线" : "低于底线", margin >= 35 ? "success" : "warning")], 2)',
+            'kpis = Grid([Card([Caption("折后单价"), Title("$" + net, "xl")]), Card([Caption("预计毛利"), Title(margin + "%", "xl")])], 2, 120, 3)',
+            'sliders = Grid([Slider($price, 100, 400, 10, "对外单价", "$"), Slider($discount, 0, 30, 5, "客户让利", "%")], 2, 150, 3)',
+            'toneSeg = SegmentedControl($tone, ["温和干练", "推进拍板"])',
+            'draftCard = Card([Text($tone == "温和干练" ? "您好，本批家居单价为 $" + net + "，排期已为您预留。" : "您好，$" + net + " 档期保留至周五，确认后即刻排产。", "sm")], "outline", 2, 3)',
+            'chart = Chart("bar", [{label: "成本", val: $cost}, {label: "报价", val: net}], "label", ["val"])',
+            'tbl = Table(["项目", "数值"], [["单件净利", "$" + @Round(net - $cost, 1)], ["毛利率", margin + "%"]])',
+          ].join('\n'),
+        }),
+      };
+      res.write(`event: response.output_item.done\ndata: ${JSON.stringify({type: 'response.output_item.done', item: callItem})}\n\n`);
+      res.write(`event: response.completed\ndata: ${JSON.stringify({
+        type: 'response.completed',
+        response: {id: 'resp_ui', status: 'completed', output: [callItem]},
+      })}\n\n`);
+      res.end();
+      return;
+    }
+
     if (raw.includes('哪一家咖啡更便宜')) {
       assert.ok(
         raw.includes('少冰不另外加糖的生椰拿铁'),
@@ -1007,6 +1047,38 @@ test('On-device Gemma 4 predictive input, direct 16 kHz audio input, everyday hi
     const answers = [...document.querySelectorAll('.desk-answer')];
     return answers.some(el => el.textContent.includes('今晚先好好休息'));
   });
+
+  // Verify multi-domain user modeling (business + mail) + inline Open-Intelligent-UI reactive components in chat
+  await page.locator('#goal').fill('我是做跨境家居生意的，毛利底线不低于 35%，帮我测算这单客户报价');
+  await page.click('#create');
+  const oui = page.locator('.oui-surface').last();
+  await oui.waitFor({state: 'visible'});
+  assert.ok((await oui.textContent()).includes('$200'));
+  assert.ok((await oui.textContent()).includes('45%'));
+  // Drag/change the discount slider from 0% to 20% ($200 -> $160, margin -> 31.3%) and switch tone pill in 0ms!
+  await oui.locator('input.oui-slider').nth(1).evaluate(el => {
+    el.value = '20';
+    el.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+  await oui.getByRole('tab', {name: '推进拍板'}).click();
+  await page.waitForFunction(() => {
+    const surface = [...document.querySelectorAll('.oui-surface')].pop();
+    return surface && surface.textContent.includes('$160') && surface.textContent.includes('低于底线') && surface.textContent.includes('档期保留至周五');
+  });
+
+  // Return to #welcome to verify modeled #care-strip, business elevation, and 0ms lens tabs with zero technical jargon
+  await page.click('#desk-close');
+  await page.locator('#care-strip').waitFor({state: 'visible'});
+  const welcomeText = await page.locator('#welcome').textContent();
+  assert.ok(welcomeText.includes('替你放在心上'));
+  for (const jargon of ['RSI', 'OPRO', 'ACE', 'AWM', 'SkillAdam', 'code0', 'openui-lang']) {
+    assert.equal(welcomeText.includes(jargon), false, `Must never expose technical jargon: ${jargon}`);
+  }
+  await page.locator('#scene-lenses [data-lens-id="work"]').click();
+  assert.equal(await page.locator('#quick .scene-card[data-scene-id="mail-followup"]').isVisible(), true);
+  assert.equal(await page.locator('#quick .scene-card[data-scene-id="business-pulse"]').isVisible(), true);
+  await page.locator('#scene-lenses [data-lens-id="life"]').click();
+  assert.equal(await page.locator('#quick .scene-card[data-scene-id="coffee-saver"]').isVisible(), true);
 
   // Instant 0ms switch to Apps and back to Chat with zero horizontal overflow
   await page.click('#quick-apps');

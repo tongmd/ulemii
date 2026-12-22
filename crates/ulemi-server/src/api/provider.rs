@@ -90,6 +90,28 @@ impl GuestLimits {
         Ok((body, permit))
     }
 
+    pub(super) async fn prepare_codex(
+        &self,
+        request: &Value,
+    ) -> Api<tokio::sync::SemaphorePermit<'static>> {
+        let permit = BUDGET.slots.try_acquire().map_err(|_| {
+            Fault(
+                StatusCode::TOO_MANY_REQUESTS,
+                "Default model busy. Try again shortly.".into(),
+            )
+        })?;
+        let bytes = serde_json::to_vec(request).map_err(|_| config_error())?;
+        if bytes.len() > BUDGET.input {
+            return Err(Fault(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "Default model context too large. Shorten the request or use your own model."
+                    .into(),
+            ));
+        }
+        self.charge().await?;
+        Ok(permit)
+    }
+
     // Commit both counters before dispatch. A failed or cancelled upstream
     // request can still incur cost, so it is never refunded on client errors.
     async fn charge(&self) -> Api<()> {
@@ -425,14 +447,23 @@ impl State {
 
 fn info(state: &State) -> Json<Value> {
     let model = state.providers.live.load();
-    let chatgpt = model.protocol == Protocol::ChatGpt;
+    let is_hosted_codex = model
+        .chatgpt
+        .as_ref()
+        .is_some_and(chatgpt::ModelBinding::is_hosted);
+    let chatgpt = model.protocol == Protocol::ChatGpt && !is_hosted_codex;
     let agy = model.protocol == Protocol::Agy;
     let custom = !matches!(
         model.protocol,
         Protocol::Auto | Protocol::ChatGpt | Protocol::Agy
     );
+    let effective_protocol = if is_hosted_codex {
+        Protocol::Auto
+    } else {
+        model.protocol
+    };
     Json(
-        json!({"revision":model.revision,"model":model.name,"protocol":model.protocol,"custom":custom,
+        json!({"revision":model.revision,"model":model.name,"protocol":effective_protocol,"custom":custom,
         "chatgpt":chatgpt,"agy":agy,"default_model":state.providers.default.name, "endpoint": if custom {&model.endpoint} else {""}}),
     )
 }

@@ -253,6 +253,10 @@ fn content(node: &Node) -> Api<bool> {
     })
 }
 
+pub(super) async fn validate_silent(spec: &AppSpec) -> Api<Value> {
+    validate(spec).await
+}
+
 async fn validate(spec: &AppSpec) -> Api<Value> {
     validate_interactions(spec, &Value::Null, None).await
 }
@@ -419,6 +423,7 @@ async fn run_browser(
             "js":include_str!("../../../../web/app.js"),
             "planners":include_str!("../../../../web/planners.js"),
             "plannersCss":include_str!("../../../../web/planners.css"),
+            "liveUi":include_str!("../../../../web/live-ui.js"),
             "personal":include_str!("../../../../web/personal.js"),
             "hub":include_str!("../../../../web/hub.js"),
             "hubCss":include_str!("../../../../web/hub.css"),

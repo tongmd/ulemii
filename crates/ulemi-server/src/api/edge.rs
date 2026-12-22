@@ -1666,6 +1666,26 @@ fn match_chinese_completion(
     }
     let rules: &[(&str, &str)] = &[
         (
+            "跟进邮件",
+            "：帮我梳理待回复的客户邮件并按温和干练语气拟好回信草稿",
+        ),
+        (
+            "回邮件",
+            "前先帮我核对承诺的报价数字、附件和时间点，拟两版语气供我挑",
+        ),
+        ("写封邮件", "跟进上次发出的合作方案，礼貌推进对方本周内确认"),
+        (
+            "报价",
+            "毛利测算：拉一个单价、折扣和起订量滑块实时看这单到手利润",
+        ),
+        (
+            "算一下毛利",
+            "，做个可拖动单价、成本与让利幅度的即时测算面板",
+        ),
+        ("这单生意", "按我们的毛利底线和账期算算怎么报价最稳妥"),
+        ("回款", "与待跟进客户盘点：看看哪几笔临近账期需要先温和提醒"),
+        ("供应商", "与 1688 源头拿货行情对比，核实一下真实成本空间"),
+        (
             "哪一家咖啡",
             "券后到手更便宜，帮我并行比一下瑞幸、库迪和美团团购",
         ),
@@ -2335,11 +2355,15 @@ pub(super) async fn high_eq_unconnected_fallback(
             user_prompt.trim().chars().take(48).collect::<String>()
         )
     };
-    json!({
+    let mut reply = json!({
         "intent": "answered",
         "answer": text,
         "edge": true,
-    })
+    });
+    if let Some(ui) = live_ui::synthesize_contextual_ui(state, user_prompt, en) {
+        reply["ui"] = ui;
+    }
+    reply
 }
 
 fn crafted_high_eq_reframe(user_prompt: &str, en: bool) -> String {
@@ -2576,6 +2600,8 @@ pub(super) struct ScenesRequest {
 #[derive(Clone, Serialize)]
 pub(super) struct ProactiveSceneCard {
     pub(super) id: &'static str,
+    pub(super) lens: &'static str,
+    pub(super) category: &'static str,
     pub(super) scene: String,
     pub(super) title: String,
     pub(super) hint: String,
@@ -2592,26 +2618,209 @@ pub(super) async fn scenes(
     let hour = req.hour.unwrap_or(10).min(23);
     let md_active = multidrive::active(&state);
     let all_rules = memory::rules(&state);
+    let model = memory::user_model(&state, en);
 
-    let coffee_prefs =
-        memory::domain_rules(&state, "咖啡 拿铁 美式 奶茶 少冰 无糖 coffee latte", 2);
-    let dining_prefs = memory::domain_rules(
-        &state,
-        "外卖 团购 午饭 晚饭 忌口 不吃 lunch dinner takeout",
-        2,
-    );
-    let shopping_prefs =
-        memory::domain_rules(&state, "比价 省钱 预算 淘宝 京东 闲鱼 budget deal", 2);
-    let travel_prefs =
-        memory::domain_rules(&state, "打车 酒店 机票 高铁 靠窗 无烟 hotel flight ride", 2);
+    let mail_badge = model.mail_rules.first().map(|s| compact_pref_badge(s, en));
+    let biz_badge = model
+        .business_rules
+        .first()
+        .map(|s| compact_pref_badge(s, en));
+    let sched_badge = model
+        .schedule_rules
+        .first()
+        .map(|s| compact_pref_badge(s, en));
+    let coffee_badge = model
+        .coffee_rules
+        .first()
+        .map(|s| compact_pref_badge(s, en));
+    let dining_badge = model
+        .dining_rules
+        .first()
+        .map(|s| compact_pref_badge(s, en));
+    let shopping_badge = model
+        .shopping_rules
+        .first()
+        .map(|s| compact_pref_badge(s, en));
+    let travel_badge = model
+        .travel_rules
+        .first()
+        .map(|s| compact_pref_badge(s, en));
 
-    let coffee_badge = coffee_prefs.first().map(|s| compact_pref_badge(s, en));
-    let dining_badge = dining_prefs.first().map(|s| compact_pref_badge(s, en));
-    let shopping_badge = shopping_prefs.first().map(|s| compact_pref_badge(s, en));
-    let travel_badge = travel_prefs.first().map(|s| compact_pref_badge(s, en));
+    let mail_card = if en {
+        let prompt = if let Some(first) = model.mail_rules.first() {
+            format!(
+                "Review my important client threads that need a follow-up, verify promised figures or attachments, and give me an interactive follow-up draft switcher matching my habit ({first})."
+            )
+        } else {
+            "Help me follow up on pending important emails: surface threads waiting on a reply and give me an interactive draft card where I can switch tone and check commitments before sending.".into()
+        };
+        ProactiveSceneCard {
+            id: "mail-followup",
+            lens: "work",
+            category: "mail",
+            scene: "Mail Follow-up".into(),
+            title: if mail_badge.is_some() {
+                "Follow up on key emails in your style".into()
+            } else {
+                "Check pending replies & draft crisp follow-ups".into()
+            },
+            hint: mail_badge
+                .as_ref()
+                .map(|b| format!("Kept in mind: {b}"))
+                .unwrap_or_else(|| "Verify attachments, dates & tone before sending".into()),
+            prompt,
+            personalized: mail_badge.is_some() || model.gmail_connected,
+            preference_badge: mail_badge.clone(),
+        }
+    } else {
+        let prompt = if let Some(first) = model.mail_rules.first() {
+            format!(
+                "帮我梳理需要跟进的重要邮件与客户往来，按我的沟通习惯（{first}）核对承诺的数字、附件与时间节点，并生成可直接切换语气的互动回信草稿。"
+            )
+        } else {
+            "帮我梳理近期需要跟进的重要邮件，先核对正文承诺的事项与时间点，再给我一个能直接切换语气分寸的互动回信草稿台。".into()
+        };
+        ProactiveSceneCard {
+            id: "mail-followup",
+            lens: "work",
+            category: "mail",
+            scene: "邮件跟进".into(),
+            title: if mail_badge.is_some() {
+                "按你的沟通习惯跟进重要邮件".into()
+            } else {
+                "梳理待回重要邮件并拟得体跟进信".into()
+            },
+            hint: mail_badge
+                .as_ref()
+                .map(|b| format!("记在心上：{b}"))
+                .unwrap_or_else(|| "替你核对承诺附件与节点，草稿先审再发".into()),
+            prompt,
+            personalized: mail_badge.is_some() || model.gmail_connected,
+            preference_badge: mail_badge.clone(),
+        }
+    };
+
+    let business_card = if en {
+        let prompt = if let Some(first) = model.business_rules.first() {
+            format!(
+                "Build an inline interactive quote, margin, and payment-term calculator tailored to my business ({first}) so I can stress-test pricing and discounts before quoting a client."
+            )
+        } else {
+            "Open an inline interactive quote, gross-margin, and cashflow calculator so I can drag price, cost, discount, and order volume to check my deal bottom line.".into()
+        };
+        ProactiveSceneCard {
+            id: "business-pulse",
+            lens: "work",
+            category: "business",
+            scene: "Business & Margin".into(),
+            title: if biz_badge.is_some() {
+                "Stress-test deal quotes against your margin floor".into()
+            } else {
+                "Interactive quote, margin & receivable check".into()
+            },
+            hint: biz_badge
+                .as_ref()
+                .map(|b| format!("Kept in mind: {b}"))
+                .unwrap_or_else(|| "Drag price, discount & volume to guard profit".into()),
+            prompt,
+            personalized: biz_badge.is_some(),
+            preference_badge: biz_badge.clone(),
+        }
+    } else {
+        let prompt = if let Some(first) = model.business_rules.first() {
+            format!(
+                "结合我的生意底线与经营偏好（{first}），即时生成一个可拖动单价、让利折扣、成本与起订量的报价毛利测算组件，顺手提醒账期与回款风险。"
+            )
+        } else {
+            "帮我即时生成一个可拖动单价、成本、让利幅度与订单量的生意报价毛利测算面板，顺手算清折后净利与账期安全线。".into()
+        };
+        ProactiveSceneCard {
+            id: "business-pulse",
+            lens: "work",
+            category: "business",
+            scene: "生意与报价".into(),
+            title: if biz_badge.is_some() {
+                "按你的经营底线测算报价与毛利".into()
+            } else {
+                "即时测算生意报价、毛利与回款账期".into()
+            },
+            hint: biz_badge
+                .as_ref()
+                .map(|b| format!("记在心上：{b}"))
+                .unwrap_or_else(|| "拖动价格与折扣实时看净利，替你守住利润线".into()),
+            prompt,
+            personalized: biz_badge.is_some(),
+            preference_badge: biz_badge.clone(),
+        }
+    };
+
+    let sourcing_card = if en {
+        ProactiveSceneCard {
+            id: "deal-sourcing",
+            lens: "work",
+            category: "business",
+            scene: "Sourcing & Market".into(),
+            title: "Compare wholesale costs & competitor pricing".into(),
+            hint: biz_badge
+                .as_ref()
+                .map(|b| format!("Tailored to: {b}"))
+                .unwrap_or_else(|| "1688 wholesale floor vs retail margin room".into()),
+            prompt: "Compare supplier wholesale quotes and retail competitor pricing side by side with an interactive margin breakdown table.".into(),
+            personalized: biz_badge.is_some(),
+            preference_badge: biz_badge.clone(),
+        }
+    } else {
+        ProactiveSceneCard {
+            id: "deal-sourcing",
+            lens: "work",
+            category: "business",
+            scene: "进货与行情".into(),
+            title: "摸底源头拿货价与同行留利空间".into(),
+            hint: biz_badge
+                .as_ref()
+                .map(|b| format!("结合主营：{b}"))
+                .unwrap_or_else(|| "对比 1688 源头拿货成本与终端售价空间".into()),
+            prompt: "帮我对比源头厂家拿货成本与终端同行定价区间，用互动表格和图表直观算清不同起订量下的留利空间。".into(),
+            personalized: biz_badge.is_some(),
+            preference_badge: biz_badge.clone(),
+        }
+    };
+
+    let schedule_card = if en {
+        ProactiveSceneCard {
+            id: "schedule-brief",
+            lens: "work",
+            category: "schedule",
+            scene: "Day Rhythm".into(),
+            title: "Organize today’s meetings & key talking points".into(),
+            hint: sched_badge
+                .as_ref()
+                .map(|b| format!("Kept in mind: {b}"))
+                .unwrap_or_else(|| "Interactive timeline & pre-meeting checklist".into()),
+            prompt: "Lay out today's schedule and priority follow-ups as an interactive timeline and preparation checklist.".into(),
+            personalized: sched_badge.is_some() || model.calendar_connected,
+            preference_badge: sched_badge.clone(),
+        }
+    } else {
+        ProactiveSceneCard {
+            id: "schedule-brief",
+            lens: "work",
+            category: "schedule",
+            scene: "日程筹备".into(),
+            title: "梳理今日关键约见与会前核对单".into(),
+            hint: sched_badge
+                .as_ref()
+                .map(|b| format!("记在心上：{b}"))
+                .unwrap_or_else(|| "用清晰时间轴与勾选单把重点提前备齐".into()),
+            prompt: "帮我把今天最重要的日程节点与会前要确认的数字整理成互动时间轴和随手勾选清单。"
+                .into(),
+            personalized: sched_badge.is_some() || model.calendar_connected,
+            preference_badge: sched_badge.clone(),
+        }
+    };
 
     let coffee_card = if en {
-        let prompt = if let Some(first) = coffee_prefs.first() {
+        let prompt = if let Some(first) = model.coffee_rules.first() {
             format!(
                 "Compare Luckin Coffee, Cotti Coffee, Meituan, and Dianping in parallel to find which coffee is cheaper after coupons today, using my remembered preference: {first}."
             )
@@ -2620,6 +2829,8 @@ pub(super) async fn scenes(
         };
         ProactiveSceneCard {
             id: "coffee-saver",
+            lens: "life",
+            category: "coffee",
             scene: "Coffee Saver".into(),
             title: if coffee_badge.is_some() {
                 "Which coffee is cheaper for my usual order?".into()
@@ -2635,7 +2846,7 @@ pub(super) async fn scenes(
             preference_badge: coffee_badge.clone(),
         }
     } else {
-        let prompt = if let Some(first) = coffee_prefs.first() {
+        let prompt = if let Some(first) = model.coffee_rules.first() {
             format!(
                 "帮我并行比价瑞幸咖啡、库迪咖啡、美团团购与大众点评，按我记住的偏好（{first}）看看今天哪一家咖啡券后到手更便宜，把隐藏优惠券也算进去。"
             )
@@ -2644,6 +2855,8 @@ pub(super) async fn scenes(
         };
         ProactiveSceneCard {
             id: "coffee-saver",
+            lens: "life",
+            category: "coffee",
             scene: "咖啡省钱".into(),
             title: if coffee_badge.is_some() {
                 "按我的口味看哪家咖啡更便宜".into()
@@ -2668,7 +2881,7 @@ pub(super) async fn scenes(
         } else {
             "meal"
         };
-        let prompt = if let Some(first) = dining_prefs.first() {
+        let prompt = if let Some(first) = model.dining_rules.first() {
             format!(
                 "Compare Meituan delivery, Ele.me vouchers, and Dianping dine-in group deals for {meal_word} to save the most money while respecting my preference: {first}."
             )
@@ -2679,6 +2892,8 @@ pub(super) async fn scenes(
         };
         ProactiveSceneCard {
             id: "meal-saver",
+            lens: "life",
+            category: "meal",
             scene: "Meal Deals".into(),
             title: format!("Compare {meal_word} delivery vs coupon deals"),
             hint: dining_badge
@@ -2687,7 +2902,7 @@ pub(super) async fn scenes(
                 .unwrap_or_else(|| "Check red-packet & group-buy net totals".into()),
             prompt,
             personalized: dining_badge.is_some(),
-            preference_badge: dining_badge,
+            preference_badge: dining_badge.clone(),
         }
     } else {
         let meal_word = if (11..15).contains(&hour) {
@@ -2697,7 +2912,7 @@ pub(super) async fn scenes(
         } else {
             "点餐"
         };
-        let prompt = if let Some(first) = dining_prefs.first() {
+        let prompt = if let Some(first) = model.dining_rules.first() {
             format!(
                 "帮我跨应用对比美团外卖、饿了么红包价和大众点评团购套餐，结合我的饮食偏好（{first}）看看{meal_word}怎么点最省钱划算。"
             )
@@ -2708,6 +2923,8 @@ pub(super) async fn scenes(
         };
         ProactiveSceneCard {
             id: "meal-saver",
+            lens: "life",
+            category: "meal",
             scene: "外卖团购省钱".into(),
             title: format!("{meal_word}比价外卖红包与到店团购"),
             hint: dining_badge
@@ -2716,12 +2933,12 @@ pub(super) async fn scenes(
                 .unwrap_or_else(|| "算清满减凑单与团购券真实到手价".into()),
             prompt,
             personalized: dining_badge.is_some(),
-            preference_badge: dining_badge,
+            preference_badge: dining_badge.clone(),
         }
     };
 
     let shopping_card = if en {
-        let prompt = if let Some(first) = shopping_prefs.first() {
+        let prompt = if let Some(first) = model.shopping_rules.first() {
             format!(
                 "Cross-check Taobao, JD, Pinduoduo, Xianyu, and Xiaohongshu reviews to find real historical low prices and avoid paid promos ({first})."
             )
@@ -2730,6 +2947,8 @@ pub(super) async fn scenes(
         };
         ProactiveSceneCard {
             id: "shopping-saver",
+            lens: "life",
+            category: "shopping",
             scene: "Price Check".into(),
             title: "Cross-app floor price & pitfall check".into(),
             hint: shopping_badge
@@ -2738,10 +2957,10 @@ pub(super) async fn scenes(
                 .unwrap_or_else(|| "Taobao / JD / Xianyu + real review filter".into()),
             prompt,
             personalized: shopping_badge.is_some(),
-            preference_badge: shopping_badge,
+            preference_badge: shopping_badge.clone(),
         }
     } else {
-        let prompt = if let Some(first) = shopping_prefs.first() {
+        let prompt = if let Some(first) = model.shopping_rules.first() {
             format!(
                 "帮我在淘宝、京东、拼多多、闲鱼和小红书并行查一下真实成交底价与近期差评避坑，按我的预算偏好（{first}）挑最划算的渠道。"
             )
@@ -2751,6 +2970,8 @@ pub(super) async fn scenes(
         };
         ProactiveSceneCard {
             id: "shopping-saver",
+            lens: "life",
+            category: "shopping",
             scene: "跨平台查底价".into(),
             title: "查全网真实底价与二手平替避坑".into(),
             hint: shopping_badge
@@ -2759,12 +2980,12 @@ pub(super) async fn scenes(
                 .unwrap_or_else(|| "淘宝 / 京东 / 闲鱼多屏比价筛软广".into()),
             prompt,
             personalized: shopping_badge.is_some(),
-            preference_badge: shopping_badge,
+            preference_badge: shopping_badge.clone(),
         }
     };
 
     let travel_card = if en {
-        let prompt = if let Some(first) = travel_prefs.first() {
+        let prompt = if let Some(first) = model.travel_rules.first() {
             format!(
                 "Compare ride and travel fares across Amap, DiDi, Ctrip, and Fliggy for the lowest total price while keeping my preference: {first}."
             )
@@ -2773,6 +2994,8 @@ pub(super) async fn scenes(
         };
         ProactiveSceneCard {
             id: "travel-saver",
+            lens: "life",
+            category: "travel",
             scene: "Trip Saver".into(),
             title: "Compare ride & hotel fares without add-ons".into(),
             hint: travel_badge
@@ -2781,10 +3004,10 @@ pub(super) async fn scenes(
                 .unwrap_or_else(|| "Spot hidden bundles & cheapest route".into()),
             prompt,
             personalized: travel_badge.is_some(),
-            preference_badge: travel_badge,
+            preference_badge: travel_badge.clone(),
         }
     } else {
-        let prompt = if let Some(first) = travel_prefs.first() {
+        let prompt = if let Some(first) = model.travel_rules.first() {
             format!(
                 "帮我并行对比高德、滴滴、携程与飞猪的真实无捆绑到手价，同时按我记住的出行偏好（{first}）挑最省心省钱的方案。"
             )
@@ -2793,6 +3016,8 @@ pub(super) async fn scenes(
         };
         ProactiveSceneCard {
             id: "travel-saver",
+            lens: "life",
+            category: "travel",
             scene: "出行省钱".into(),
             title: "对比打车与机酒无捆绑到手价".into(),
             hint: travel_badge
@@ -2801,44 +3026,135 @@ pub(super) async fn scenes(
                 .unwrap_or_else(|| "高德 / 滴滴 / 携程多平台去搭售比价".into()),
             prompt,
             personalized: travel_badge.is_some(),
-            preference_badge: travel_badge,
+            preference_badge: travel_badge.clone(),
         }
     };
 
-    // Order scenes dynamically by time-of-day while always keeping Coffee Saver & Meal/Deal Check prominent!
-    let ordered = if (11..14).contains(&hour) || (17..21).contains(&hour) {
-        vec![coffee_card, meal_card, shopping_card, travel_card]
-    } else if !(7..22).contains(&hour) {
-        vec![coffee_card, shopping_card, travel_card, meal_card]
-    } else {
-        vec![coffee_card, meal_card, shopping_card, travel_card]
-    };
+    let all_scenes = vec![
+        mail_card.clone(),
+        business_card.clone(),
+        sourcing_card,
+        schedule_card.clone(),
+        coffee_card.clone(),
+        meal_card.clone(),
+        shopping_card.clone(),
+        travel_card.clone(),
+    ];
+
+    // Dynamic personalization + time-of-day ranking for the "For You" 4-card overview:
+    // - Fresh workspace shows balanced cross-domain coverage: Coffee, Mail, Business, Meal/Shopping.
+    // - Modeled business/mail traits or active work threads elevate Business & Mail to the top!
+    // - Modeled coffee/lifestyle traits elevate the matching lifestyle card to #1!
+    let mut ranked: Vec<(i32, ProactiveSceneCard)> = vec![
+        (
+            26 + if mail_badge.is_some() { 68 } else { 0 }
+                + if model.gmail_connected { 18 } else { 0 }
+                + if (model.activity_mask & memory::DOMAIN_MAIL) != 0 {
+                    24
+                } else {
+                    0
+                }
+                + if (8..19).contains(&hour) { 8 } else { 0 },
+            mail_card,
+        ),
+        (
+            25 + if biz_badge.is_some() { 70 } else { 0 }
+                + if (model.activity_mask & memory::DOMAIN_BUSINESS) != 0 {
+                    26
+                } else {
+                    0
+                }
+                + if (9..20).contains(&hour) { 7 } else { 0 },
+            business_card,
+        ),
+        (
+            18 + if sched_badge.is_some() { 58 } else { 0 }
+                + if (7..11).contains(&hour) { 9 } else { 0 },
+            schedule_card,
+        ),
+        (
+            36 + if coffee_badge.is_some() { 55 } else { 0 }
+                + if (7..17).contains(&hour) { 8 } else { 0 },
+            coffee_card,
+        ),
+        (
+            22 + if dining_badge.is_some() { 55 } else { 0 }
+                + if (11..14).contains(&hour) || (17..21).contains(&hour) {
+                    12
+                } else {
+                    0
+                },
+            meal_card,
+        ),
+        (
+            21 + if shopping_badge.is_some() { 55 } else { 0 }
+                + if !(7..22).contains(&hour) { 10 } else { 0 },
+            shopping_card,
+        ),
+        (
+            17 + if travel_badge.is_some() { 55 } else { 0 },
+            travel_card,
+        ),
+    ];
+    ranked.sort_by_key(|b| std::cmp::Reverse(b.0));
+    let ordered: Vec<ProactiveSceneCard> = ranked.into_iter().take(4).map(|(_, c)| c).collect();
 
     let bear_line = if en {
-        if let Some(ref b) = coffee_badge {
+        if let Some(ref b) = biz_badge {
             format!(
-                "I remember your usual ({b}) — tap me or a card anytime to check today’s cheapest cup!"
+                "Keeping “{b}” in mind — want to stress-test a quote or follow up on a client email?"
             )
-        } else if (7..17).contains(&hour) {
-            "Coffee time? I can compare coupons across your apps so you never overpay.".into()
-        } else if (17..21).contains(&hour) {
-            "Dinner hour! Want me to check which app has the best stackable coupon tonight?".into()
+        } else if let Some(ref m) = mail_badge {
+            format!("Remembering “{m}” — tap anytime to review pending replies before sending!")
+        } else if let Some(ref c) = coffee_badge {
+            format!(
+                "I remember your usual ({c}) — tap me or a card anytime to check today’s cheapest cup!"
+            )
+        } else if (8..12).contains(&hour) {
+            "Morning! I can check pending client replies, test a deal quote, or compare coffee coupons for you.".into()
+        } else if (12..18).contains(&hour) {
+            "Afternoon check-in — want me to draft a follow-up email, run a margin slider, or hunt the cheapest coffee?".into()
         } else {
-            "Tap me anytime — I remember your tastes and hunt down the best deals across your apps."
-                .into()
+            "Tap me anytime — from client emails and deal margins to everyday savings, I keep what matters to you in mind.".into()
         }
-    } else if let Some(ref b) = coffee_badge {
-        format!("你的口味「{b}」我记着呢，点一下就能帮你看今天哪家券后最便宜～")
+    } else if let Some(ref b) = biz_badge {
+        format!("你的生意规矩「{b}」我替你盯着呢，要测算新报价还是跟进客户邮件随时点我～")
+    } else if let Some(ref m) = mail_badge {
+        format!("记着你「{m}」的习惯呢，要不要顺手梳理一下待跟进的重要回信？")
+    } else if let Some(ref c) = coffee_badge {
+        format!("你的口味「{c}」我记着呢，点一下就能帮你看今天哪家券后最便宜～")
     } else if (7..11).contains(&hour) {
-        "早呀！想喝咖啡的话，我先帮你比一下瑞幸、库迪和团购哪家券后更便宜～".into()
+        "早呀！不管是先梳理待回的重要邮件、算一笔生意报价，还是看哪家咖啡券后更便宜，我都替你备好了～".into()
     } else if (11..14).contains(&hour) {
-        "到饭点啦，点外卖或买咖啡前喊我比一下红包和团购券，能省不少～".into()
-    } else if (14..17).contains(&hour) {
-        "下午提神时间～要不要帮你瞄一眼附近哪家咖啡今天券后最划算？".into()
-    } else if (17..21).contains(&hour) {
-        "忙完准备吃晚饭啦？我帮你对比下外卖红包和到店团购哪边更省钱～".into()
+        "中午好～想趁空档核对一笔客户报价，还是先比一下午饭外卖和咖啡哪边领券更划算？".into()
+    } else if (14..18).contains(&hour) {
+        "下午好～要顺手跟进一封重要客户邮件、拉滑块算算这单毛利，还是点杯最划算的下午茶咖啡？"
+            .into()
     } else {
-        "随时拍拍我～帮你在手机应用里比价省钱时，你的口味和偏好我都会记牢。".into()
+        "随时拍拍我～不管是跟进邮件、盘算生意毛利还是日常比价省钱，你在意的事我都会替你多想一步。"
+            .into()
+    };
+
+    let lenses = if en {
+        json!([
+            {"id": "for-you", "label": "For You"},
+            {"id": "work", "label": "Mail & Business"},
+            {"id": "life", "label": "Savings & Daily"}
+        ])
+    } else {
+        json!([
+            {"id": "for-you", "label": "懂你所想"},
+            {"id": "work", "label": "邮件与生意"},
+            {"id": "life", "label": "省钱与日常"}
+        ])
+    };
+
+    let care_summary = if model.care_items.is_empty() {
+        Value::Null
+    } else if en {
+        json!("Kept in mind for you")
+    } else {
+        json!("替你放在心上")
     };
 
     Json(json!({
@@ -2846,7 +3162,12 @@ pub(super) async fn scenes(
         "multidrive_active": md_active,
         "remembered_count": all_rules.len(),
         "bear_line": bear_line,
+        "lenses": lenses,
+        "care_summary": care_summary,
+        "care_items": model.care_items,
+        "open_thread": model.open_thread,
         "scenes": ordered,
+        "all_scenes": all_scenes,
     }))
 }
 
@@ -2871,7 +3192,7 @@ pub(super) async fn bear_interact(
     let hour = req.hour.unwrap_or(14).min(23);
     let event = req.event.trim();
     let mood = match event {
-        "celebrate" | "preference_saved" | "money_saved" => "celebrate",
+        "celebrate" | "preference_saved" | "money_saved" | "app_polished" => "celebrate",
         "listening" => "listening",
         "thinking" => "thinking",
         _ => "pet",
@@ -3045,6 +3366,10 @@ fn crafted_bear_line(
                 }
             }
             "money_saved" => "Found the best deal for you! Saving smart feels so good.".into(),
+            "app_polished" => {
+                "Quietly tuned this tool around how you like to work — feels extra smooth now!"
+                    .into()
+            }
             "celebrate" => {
                 let pool = [
                     "Yay, wrapped that right up for you!",
@@ -3088,6 +3413,7 @@ fn crafted_bear_line(
             }
         }
         "money_saved" => "比完价啦！帮你把隐藏券和到手底价都摸清了，省到就是赚到～".into(),
+        "app_polished" => "顺手按你的习惯把这个小工具悄悄打磨得更顺手啦～".into(),
         "celebrate" => {
             let pool = [
                 "好耶，这件事稳稳帮你办妥啦！",

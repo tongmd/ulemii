@@ -51,10 +51,10 @@ The [system prompt](crates/ulemi-server/src/api/prompts.rs) puts your interests 
 
 | | What you can do |
 | --- | --- |
-| [Chat](crates/ulemi-server/src/api/desk.rs) | Ask a question, check another agent’s work or get an interactive checklist in the conversation. |
-| [Memory](crates/ulemi-server/src/api/memory.rs) | Give your agent a name. Review a preference, correct it, forget it or pause learning. |
+| [Chat](crates/ulemi-server/src/api/desk.rs) | Ask a question, check another agent’s work or get live interactive components in the conversation—sliders, draft switchers, charts, comparison tables, timelines, route maps, timers and checklists. |
+| [Memory](crates/ulemi-server/src/api/memory.rs) | Model what matters to you across mail follow-ups, business margins and terms, schedules and everyday savings. Review any preference, correct it, forget it or pause learning. |
 | [Mini apps](web/library/) | Open a packing list, plan a trip or track new papers. Pin a favorite to your home screen. |
-| [Custom apps](crates/ulemi-server/src/api/versions.rs) | Describe a tool, try it and ask for changes. Restore an earlier version while keeping your records. |
+| [Custom apps](crates/ulemi-server/src/api/versions.rs) | Describe a tool, try it and ask for changes. Ulemii quietly polishes frequently used tools around your habits in the background and lets you restore an earlier version while keeping your records. |
 | [Connections](crates/ulemi-server/src/api/connections.rs) | Connect Drive, Calendar, GitHub or signed-in phone apps via [multiDrive](crates/ulemi-server/src/api/multidrive.rs). Chat and apps share the connections you authorize. |
 | [Permissions](crates/ulemi-server/src/api/grants.rs) | Review proposed changes, remember a permission within its scope and revoke it later. |
 | [Tasks](crates/ulemi-server/src/api/schedules.rs) | Set a schedule for Paper watch. It sends your keywords to Crossref and tracks results it has seen. |
@@ -66,7 +66,7 @@ Ulemii runs a Rust server with an embedded web interface. The built-in packing l
 
 | [Model configuration](crates/ulemi-server/src/api/agent.rs) | API used |
 | --- | --- |
-| [On-device Gemma 4](crates/ulemi-server/src/api/edge.rs) | Bundled `Gemma 4 E2B` multimodal runtime (`LiteRT-LM` in Android APK + quantized Gemma GGUF on desktop) powering direct 16 kHz audio input, scenario-aware money-saving need prediction, automatic app-operation preference recall, interactive companion bear dynamics, real-time keystroke prediction, millisecond everyday high-EQ replies and proactive refusal reframing |
+| [On-device Gemma 4](crates/ulemi-server/src/api/edge.rs) | Bundled `Gemma 4 E2B` multimodal runtime (`LiteRT-LM` in Android APK + quantized Gemma GGUF on desktop) powering direct 16 kHz audio input, multi-scenario proactive anticipation across mail follow-ups, business operations, schedules and money-saving comparisons, automatic app-operation preference recall, interactive companion bear dynamics, real-time keystroke prediction, millisecond everyday high-EQ replies and proactive refusal reframing |
 | [ChatGPT account](crates/ulemi-server/src/api/chatgpt.rs) | Direct OpenAI OAuth sign-in powering chat, Ultra-Fast Tier instant app generation, schedules and parallel phone virtual screens |
 | [Antigravity account](crates/ulemi-server/src/api/agy.rs) | Direct Google Antigravity OAuth sign-in (Gemini and Claude models) powering chat, Ultra-Fast Tier instant app generation, schedules and multimodal phone virtual screens |
 | Server default | Responses for tool calls and Chat Completions for app generation |
@@ -138,7 +138,9 @@ Open the app, toggle the bag, then ask for a change in the same app.
 - [耳机](https://ulemii.com/#examples) · 左耳机又坏了。比起花 160 美元买打折新品，先拿客服的承诺申请免费换新。
 - [宽带](https://ulemii.com/#review) · 你只想询价，另一个助手却在草稿里接受了两年合约。Ulemii 会指出多出来的承诺，帮你把草稿改成只询价。
 
-平时直接问，反复要用的功能可以让它做成小应用。比如让它做个机票比价器，勾选托运就重算总价。下次打开同一个应用，告诉它「把选座费也加进去」，就能接着改。
+平时直接问，对话里就能即时生成可交互的滑块测算器、邮件草稿切换台、对比图表、路线地图、日程时间轴与核对清单；反复要用的功能还可以让它做成小应用，Ulemii 也会在后台贴着你的使用习惯静默把小工具打磨得更顺手，并且完整保留你的每一条记录。比如让它做个报价或机票比价器，拖动滑块或勾选托运就实时重算总价，下次打开同一个应用告诉它「把选座费也加进去」，就能接着改。
+
+它不仅帮你省钱比价，还会围绕邮件跟进、生意经营（报价毛利底线、账期与货源核对）、日程衔接与日常消费为你建模，主动替你惦记关键细节。
 
 [登录工作台](https://app.ulemii.com/)目前仅限已有账号和获准注册的用户。安卓用户安装 [Android APK](apps/mobile/android/) 后无需额外下载模型权重，即可直接点选「本机直接运行（连 GPT / AGY）」，在手机本机离线运行 APK 内置的 `Gemma 4 E2B` 端侧多模态大模型、Ulemii 与 `multiDrive` 虚拟屏引擎：原生支持 16 kHz 语音与音频文件直通输入（直接理解原声内容与语气）、打字实时预测输入并预热回答、毫秒级高情商回应日常对话、遇到生硬拒绝自动转化为高情商可行方案，所有即时生成应用默认走 Ultra-Fast Tier 极速通道；任选登录 ChatGPT 或 Antigravity（AGY）账号即可免电脑驱动全部功能，两个账号也可随时一键切换。也可以按[本地安装](#installation)的命令启动，打开[工作台](http://127.0.0.1:19620/)，点 **＋ → 应用中心 → 出行清单**。勾选 **护照**，点 **保存未装箱物品**，就能得到一条列有充电器和旅行手账的笔记。此操作无需模型密钥。对话和生成应用可在工作台「连接」中直接授权 ChatGPT 或 Antigravity 账号，或[配置模型密钥](#connect-a-model)。
 

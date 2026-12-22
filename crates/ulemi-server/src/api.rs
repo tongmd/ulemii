@@ -22,6 +22,7 @@ mod desk;
 mod desk_tools;
 mod diary;
 mod edge;
+mod evolve;
 mod experiment;
 mod gallery;
 mod git_export;
@@ -30,6 +31,7 @@ mod google;
 mod grants;
 mod launcher;
 mod library;
+mod live_ui;
 mod lookup;
 mod mail;
 mod mcp;
@@ -81,6 +83,7 @@ pub struct State {
     chatgpt: Arc<chatgpt::ChatGptRuntime>,
     agy: Arc<agy::AgyRuntime>,
     edge: Arc<edge::EdgeRuntime>,
+    evolve: Arc<evolve::EvolveRuntime>,
     multidrive_override: Option<Arc<String>>,
     multidrive_auth_path: Option<Arc<std::path::PathBuf>>,
     multidrive_local: bool,
@@ -134,6 +137,7 @@ impl State {
             chatgpt: Arc::default(),
             agy: Arc::default(),
             edge: Arc::default(),
+            evolve: Arc::default(),
             multidrive_override: None,
             multidrive_auth_path: None,
             multidrive_local: false,
@@ -195,6 +199,7 @@ pub async fn startup(state: &State) -> Result<(), Error> {
     agent::recover(state).await?;
     desk::recover(state).await?;
     schedules::spawn(state.clone());
+    evolve::spawn(state.clone());
     Ok(())
 }
 
@@ -233,6 +238,15 @@ pub fn router(state: State) -> Router {
         .route(
             "/",
             get(|| async { Html(include_str!("../../../web/index.html")) }),
+        )
+        .route(
+            "/live-ui.js",
+            get(|| async {
+                asset(
+                    "text/javascript; charset=utf-8",
+                    include_bytes!("../../../web/live-ui.js"),
+                )
+            }),
         )
         .route(
             "/personal.js",
@@ -600,6 +614,17 @@ async fn app_flag(
     };
     match flag.as_str() {
         "archived" | "pinned" if value.is_boolean() => set(&id, value)?,
+        "polished" if value == Value::Bool(false) || value.is_null() => {
+            if !identifier(&id) {
+                return Err(Fault::bad("Invalid app ID"));
+            }
+            update
+                .guards
+                .push(Guard::Present(Table::Apps, account_key(&id)));
+            update
+                .changes
+                .push(Change(Table::Preferences, flag_key(&id, "polished"), None));
+        }
         "position" => {
             let slot = |n: &Value| {
                 n.as_u64()
@@ -646,7 +671,8 @@ async fn gallery(Extract(state): Extract<State>, Query(query): Query<GalleryQuer
             Some(json!({
                 "id":id,"title":app["spec"]["title"],"mode":app["spec"]["mode"],"icon":app["spec"]["icon"],
                 "version":app["version"],"updated":app["updated"],
-                "template":layout("template"),"position":layout("position"),"pinned":pinned,"archived":archived
+                "template":layout("template"),"position":layout("position"),"pinned":pinned,"archived":archived,
+                "polished":layout("polished")
             }))
         })
         .collect();
@@ -689,6 +715,9 @@ async fn open(Extract(state): Extract<State>, Path(id): Path<String>) -> Api<Res
     let mut app = json!({"id":id,"spec":stored["spec"],"version":stored["version"],"updated":stored["updated"]});
     if let Some(template) = snapshot.get(Table::Preferences, &flag_key(&id, "template")) {
         app["template"] = template.clone();
+    }
+    if let Some(polished) = snapshot.get(Table::Preferences, &flag_key(&id, "polished")) {
+        app["polished"] = polished.clone();
     }
     let count = snapshot.prefix(Table::Records, &app_prefix(&id)).count();
     if let Some(site) = &state.publisher

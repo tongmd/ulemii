@@ -68,6 +68,25 @@ fn fact_key(text: &str) -> &'static str {
         && any(&s, "直飞|转机|nonstop|non-stop|layover|direct flight")
     {
         "travel.flight.stops"
+    } else if after(
+        &s,
+        "我是做|我们是做|我们公司做|我经营|我的生意是|我们主营|i run a |i run an |our business is |we sell ",
+    )
+    .is_some()
+    {
+        "business.profile"
+    } else if any(&s, "毛利|利润率|gross margin|profit margin")
+        && any(&s, "底线|不低于|守住|至少|以上|floor|at least|minimum")
+    {
+        "business.margin"
+    } else if any(&s, "账期|回款|payment term|net ")
+        && any(&s, "不超过|以内|天|周|月|先款|预付|days|upfront")
+    {
+        "business.terms"
+    } else if any(&s, "邮件|回信|跟进|email|follow-up|inbox")
+        && any(&s, "习惯|语气|风格|落款|抄送|小时内|当天|tone|within|cc ")
+    {
+        "mail.style"
     } else {
         ""
     }
@@ -76,7 +95,13 @@ fn fact_key(text: &str) -> &'static str {
 fn fact_statement(s: &str) -> bool {
     after(
         s,
-        concat!("我叫|我的名字是|以后叫我|叫我|请叫我|我住在|我现在住在|我喜欢|我不喜欢|我习惯|我偏好|我更喜欢|我不吃|我的偏好是|我的职业是|我的工作是|我希望你以后|以后回答|以后请用|","my name is |call me |please call me |i prefer |i like |i dislike |i live in |i now live in |","i don't eat |always reply |always respond "))
+        concat!(
+            "我叫|我的名字是|以后叫我|叫我|请叫我|我住在|我现在住在|我喜欢|我不喜欢|我习惯|我偏好|我更喜欢|我不吃|我的偏好是|我的职业是|我的工作是|",
+            "我是做|我们公司做|我经营|我的生意是|我们主营|回邮件我|对外邮件我|报价我|谈生意我|我希望你以后|以后回答|以后请用|",
+            "my name is |call me |please call me |i prefer |i like |i dislike |i live in |i now live in |",
+            "i run a |i run an |our business is |i don't eat |always reply |always respond "
+        ),
+    )
     .is_some()
 }
 fn standalone(s: &str) -> bool {
@@ -132,7 +157,8 @@ fn standing_preference(s: &str) -> Option<(&str, bool)> {
         concat!(
             "优先|偏好|更喜欢|尽量|只选|只看|只列|习惯|倾向|不要推荐|别推荐|先列|先算|先看|先问|先说|先给|先核对|先检查|先比较|默认|",
             "回答|回复|语气|简洁|简短|说话|少用|多用|用中文|用英文|别用|不要用|直飞|预算|上限|不超过|你就|再推荐|只推荐|先查|按年|总价|别再|每次都|",
-            "prefer|prioritize|prioritise|avoid |choose |favor |favour |reply |respond |answer |keep |show |compare |check |ask me |include |exclude |use |recommend |budget|first |only "
+            "毛利|底线|不低于|守住|账期|回款|报价|回信|跟进|抄送|附件|",
+            "prefer|prioritize|prioritise|avoid |choose |favor |favour |reply |respond |answer |keep |show |compare |check |ask me |include |exclude |use |recommend |budget|margin|quote|follow up|first |only "
         ),
     );
     preference.then_some((fact, mixed))
@@ -535,8 +561,11 @@ fn operation_preference_clause(clause: &str) -> Option<String> {
         concat!(
             "我平时|我习惯|我一般|我通常|我一向|我每次|我只喝|我只点|我只选|我只吃|我常喝|我常点|我喜欢|我不喜欢|我偏爱|我偏好|我更喜欢|",
             "我不吃|我不喝|我忌口|忌口是|忌口|我的口味是|我的偏好是|点咖啡我|喝咖啡我|点奶茶我|点外卖我|订酒店我|买东西我|",
+            "我是做|我们是做|我们公司做|我经营|我们主营|我的生意是|报价我|谈单我|我们报价|毛利底线|毛利不低于|我们毛利|账期一般|账期不超过|回款要求|",
+            "回邮件我|写邮件我|对外邮件|跟进客户我|重要客户邮件|对外沟通我|",
             "以后点|以后买|以后选|默认选|默认要|预算控制在|预算一般|我的预算是|单杯预算|",
             "i usually |i always |i normally |i prefer |i like |i dislike |i don't eat |i don't drink |",
+            "i run a |i run an |our business is |our gross margin |our margin floor |when replying to emails |",
             "i never drink |i never eat |my usual |my go-to |my budget is "
         ),
     )
@@ -547,7 +576,8 @@ fn operation_preference_clause(clause: &str) -> Option<String> {
             concat!(
                 "少冰|去冰|热饮|无糖|不另外加糖|三分糖|半糖|燕麦奶|厚乳|深烘|浅烘|不吃|忌口|微辣|不辣|免辣|",
                 "无烟房|高楼层|靠窗|靠过道|预算|以内|不超过|",
-                "less ice|no ice|unsweetened|sugar-free|oat milk|non-smoking|window seat|under $"
+                "毛利|底线|不低于|守住|账期|回款|先款后货|预付|抄送|24小时内|当天回|",
+                "less ice|no ice|unsweetened|sugar-free|oat milk|non-smoking|window seat|under $|margin|net 30"
             ),
         )
         && (lower.starts_with('我')
@@ -556,8 +586,14 @@ fn operation_preference_clause(clause: &str) -> Option<String> {
             || lower.starts_with("预算")
             || lower.starts_with("忌口")
             || lower.starts_with("默认")
+            || lower.starts_with("毛利")
+            || lower.starts_with("账期")
+            || lower.starts_with("报价")
+            || lower.starts_with("回邮件")
+            || lower.starts_with("对外邮件")
             || lower.starts_with("i ")
             || lower.starts_with("my ")
+            || lower.starts_with("our ")
             || lower.starts_with("prefer "));
     (explicit_habit || domain_habit).then(|| trimmed.to_owned())
 }
@@ -586,7 +622,7 @@ pub(crate) async fn learn_from_operation(state: &State, prompt: &str) -> Option<
             && !learned.iter().any(|existing| existing == &clause)
         {
             learned.push(clause);
-            if learned.len() >= 2 {
+            if learned.len() >= 3 {
                 break;
             }
         }
@@ -594,16 +630,15 @@ pub(crate) async fn learn_from_operation(state: &State, prompt: &str) -> Option<
     if learned.is_empty() {
         return None;
     }
-    let mut saved_any = Vec::new();
-    for clause in learned {
-        if memory::remember(state, fact_key(&clause), &clause)
-            .await
-            .is_ok()
-        {
-            saved_any.push(clause);
-        }
+    let batch: Vec<(String, String)> = learned
+        .iter()
+        .map(|clause| (fact_key(clause).to_owned(), clause.clone()))
+        .collect();
+    match memory::remember_batch(state, &batch).await {
+        Ok(n) if n > 0 => Some(learned.join("；")),
+        Ok(_) => Some(learned.join("；")),
+        Err(_) => None,
     }
-    (!saved_any.is_empty()).then(|| saved_any.join("；"))
 }
 
 type Status = BTreeMap<String, &'static str>;

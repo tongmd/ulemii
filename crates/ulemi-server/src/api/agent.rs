@@ -25,6 +25,12 @@ pub(super) enum Reply {
 
 impl Model {
     pub(super) fn new() -> Self {
+        let explicit_key = std::env::var("OPENAI_API_KEY").unwrap_or_default();
+        if explicit_key.trim().is_empty()
+            && let Some(hosted) = chatgpt::hosted_model_from_env()
+        {
+            return hosted;
+        }
         let base =
             std::env::var("OPENAI_BASE_URL").unwrap_or_else(|_| "https://api.openai.com/v1".into());
         Self {
@@ -38,7 +44,7 @@ impl Model {
                 .build()
                 .expect("HTTP client"),
             endpoint: base.trim_end_matches('/').to_owned(),
-            key: std::env::var("OPENAI_API_KEY").unwrap_or_default(),
+            key: explicit_key,
             name: std::env::var("ULEMI_MODEL").unwrap_or_else(|_| "gpt-6.3-astra".into()),
             chatgpt: None,
             agy: None,
@@ -607,14 +613,47 @@ async fn finish(state: &State, key: &str, id: &str, row: &mut Value) -> Result<(
         trace,
     ];
     schedules::publish(state, id, row, &mut changes);
-    persist_job(
+    let signal = if row["status"] == "done" {
+        let tool_errors = row["tools"]
+            .as_array()
+            .map_or(0, |arr| arr.iter().filter(|t| t["ok"] == false).count());
+        Some(evolve::SignalKind::RunCompleted {
+            duration_ms: row["total_ms"].as_f64().unwrap_or(0.0) as u64,
+            tool_errors,
+            had_user_chat: row["user_chat"] == true,
+            prompt_hint: row["prompt"]
+                .as_str()
+                .unwrap_or_default()
+                .chars()
+                .take(120)
+                .collect(),
+        })
+    } else if row["status"] == "failed" {
+        Some(evolve::SignalKind::RunFailed {
+            reason: row["error"]
+                .as_str()
+                .unwrap_or_default()
+                .chars()
+                .take(120)
+                .collect(),
+        })
+    } else {
+        None
+    };
+    let res = persist_job(
         &state.store,
         Mutation {
             changes,
             ..Mutation::default()
         },
     )
-    .await
+    .await;
+    if res.is_ok()
+        && let Some(kind) = signal
+    {
+        evolve::record_signal(state, id, kind);
+    }
+    res
 }
 
 pub(super) async fn recover(state: &State) -> Result<(), Error> {

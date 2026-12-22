@@ -339,7 +339,193 @@ fn view(state: &State) -> Json<Value> {
         .map(|r| json!({"id":r["id"], "text":r["text"], "updated_at":updated(r)}))
         .collect();
     list.sort_by_key(|r| std::cmp::Reverse(updated(r)));
-    Json(json!({"assistant_name":nickname(&db), "learning":enabled(&db), "rules":list}))
+    let portrait = portrait_groups_for_doc(&db);
+    let mut body = json!({
+        "assistant_name": nickname(&db),
+        "learning": enabled(&db),
+        "rules": list,
+    });
+    if portrait.as_array().is_some_and(|a| !a.is_empty()) {
+        body["portrait"] = portrait;
+    }
+    Json(body)
+}
+
+fn clean_chip_label(raw: &str, max_chars: usize) -> String {
+    let mut s = raw.trim();
+    for pfx in [
+        "我是做",
+        "我们公司做",
+        "我经营",
+        "我平时喝",
+        "我习惯喝",
+        "我平时",
+        "我习惯",
+        "我一般",
+        "我通常",
+        "我偏好",
+        "我更喜欢",
+        "我喜欢",
+        "以后",
+        "默认",
+        "i usually ",
+        "i prefer ",
+        "i run ",
+    ] {
+        if s.len() > pfx.len()
+            && s.is_char_boundary(pfx.len())
+            && s[..pfx.len()].eq_ignore_ascii_case(pfx)
+        {
+            s = s[pfx.len()..].trim_start_matches(['：', ':', '，', ',', ' ']);
+            break;
+        }
+    }
+    let taken: String = s.chars().take(max_chars).collect();
+    if s.chars().count() > max_chars {
+        format!("{taken}…")
+    } else {
+        taken
+    }
+}
+
+fn portrait_groups_for_doc(db: &Document) -> Value {
+    if !enabled(db) {
+        return json!([]);
+    }
+    let mut work_biz = Vec::new();
+    let mut mail_comm = Vec::new();
+    let mut life_save = Vec::new();
+    let prefix = account_key("");
+    let mut rows: Vec<_> = stored(db, &prefix).collect();
+    rows.sort_by_key(|r| std::cmp::Reverse(updated(r)));
+    for r in rows {
+        let Some(text) = r["text"].as_str() else {
+            continue;
+        };
+        let mask = domain_mask(text);
+        if (mask & (DOMAIN_BUSINESS | DOMAIN_INSIGHT)) != 0 && work_biz.len() < 4 {
+            work_biz.push(text.to_owned());
+        } else if (mask & (DOMAIN_MAIL | DOMAIN_SCHEDULE)) != 0 && mail_comm.len() < 4 {
+            mail_comm.push(text.to_owned());
+        } else if life_save.len() < 4 {
+            life_save.push(text.to_owned());
+        }
+    }
+    let mut groups = Vec::new();
+    if !work_biz.is_empty() {
+        groups.push(json!({"id": "business", "label_zh": "生意与经营", "label_en": "Business & Deals", "items": work_biz}));
+    }
+    if !mail_comm.is_empty() {
+        groups.push(json!({"id": "mail", "label_zh": "邮件与日程", "label_en": "Mail & Schedule", "items": mail_comm}));
+    }
+    if !life_save.is_empty() {
+        groups.push(json!({"id": "life", "label_zh": "省钱与日常偏好", "label_en": "Savings & Everyday", "items": life_save}));
+    }
+    Value::Array(groups)
+}
+
+#[derive(Clone, Default)]
+pub(super) struct UserModelView {
+    pub(super) care_items: Vec<String>,
+    pub(super) mail_rules: Vec<String>,
+    pub(super) business_rules: Vec<String>,
+    pub(super) schedule_rules: Vec<String>,
+    pub(super) coffee_rules: Vec<String>,
+    pub(super) dining_rules: Vec<String>,
+    pub(super) shopping_rules: Vec<String>,
+    pub(super) travel_rules: Vec<String>,
+    pub(super) activity_mask: u16,
+    pub(super) open_thread: Option<String>,
+    pub(super) gmail_connected: bool,
+    pub(super) calendar_connected: bool,
+}
+
+/// Lock-free multi-reader User Model snapshot combining `MEMORY.md` durable traits,
+/// recent conversation/app activity signals, and connected service readiness.
+pub(super) fn user_model(state: &State, en: bool) -> UserModelView {
+    let doc = snapshot(state);
+    let mut out = UserModelView::default();
+    let max_chip = if en { 34 } else { 18 };
+
+    if enabled(&doc) {
+        let prefix = account_key("");
+        let mut rows: Vec<_> = stored(&doc, &prefix).collect();
+        rows.sort_by_key(|r| std::cmp::Reverse(updated(r)));
+        for r in rows {
+            let Some(text) = r["text"].as_str() else {
+                continue;
+            };
+            let mask = domain_mask(text);
+            if out.care_items.len() < 4 {
+                let chip = clean_chip_label(text, max_chip);
+                if !chip.is_empty() && !out.care_items.contains(&chip) {
+                    out.care_items.push(chip);
+                }
+            }
+            if (mask & DOMAIN_MAIL) != 0 && out.mail_rules.len() < 2 {
+                out.mail_rules.push(text.to_owned());
+            }
+            if (mask & DOMAIN_BUSINESS) != 0 && out.business_rules.len() < 2 {
+                out.business_rules.push(text.to_owned());
+            }
+            if (mask & DOMAIN_SCHEDULE) != 0 && out.schedule_rules.len() < 2 {
+                out.schedule_rules.push(text.to_owned());
+            }
+            if (mask & DOMAIN_COFFEE) != 0 && out.coffee_rules.len() < 2 {
+                out.coffee_rules.push(text.to_owned());
+            }
+            if (mask & DOMAIN_DINING) != 0 && out.dining_rules.len() < 2 {
+                out.dining_rules.push(text.to_owned());
+            }
+            if (mask & DOMAIN_SHOPPING) != 0 && out.shopping_rules.len() < 2 {
+                out.shopping_rules.push(text.to_owned());
+            }
+            if (mask & DOMAIN_TRAVEL) != 0 && out.travel_rules.len() < 2 {
+                out.travel_rules.push(text.to_owned());
+            }
+        }
+    }
+
+    let db = state.store.snapshot();
+    out.gmail_connected = db
+        .get(Table::Preferences, &format!("connection/{ACCOUNT}/gmail"))
+        .and_then(|v| v["account"].as_str())
+        .is_some_and(|s| !s.is_empty());
+    out.calendar_connected = db
+        .get(
+            Table::Preferences,
+            &format!("connection/{ACCOUNT}/calendar"),
+        )
+        .and_then(|v| v["account"].as_str())
+        .is_some_and(|s| !s.is_empty());
+
+    let desk_prefix = format!("desk/{ACCOUNT}/");
+    for (_, item) in db.prefix(Table::Activity, &desk_prefix).take(8) {
+        if item["memory_action"] == true {
+            continue;
+        }
+        if let Some(prompt) = item["prompt"].as_str() {
+            let m = domain_mask(prompt);
+            out.activity_mask |= m;
+            if out.open_thread.is_none()
+                && (m & (DOMAIN_MAIL | DOMAIN_BUSINESS | DOMAIN_SCHEDULE)) != 0
+                && prompt.chars().count() >= 4
+            {
+                let snippet: String = prompt
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .trim()
+                    .chars()
+                    .take(if en { 38 } else { 20 })
+                    .collect();
+                if !snippet.is_empty() {
+                    out.open_thread = Some(snippet);
+                }
+            }
+        }
+    }
+    out
 }
 
 #[derive(Deserialize)]
@@ -359,12 +545,108 @@ pub(super) async fn get(
     }
 }
 
-// Domain bitmask so related preferences (e.g. "生椰拿铁 少冰 无糖") match
-// high-level scenario queries (e.g. "哪一家咖啡更便宜") without literal overlap.
-pub(super) fn domain_mask(s: &str) -> u8 {
+pub(super) const DOMAIN_MAIL: u16 = 1 << 0;
+pub(super) const DOMAIN_BUSINESS: u16 = 1 << 1;
+pub(super) const DOMAIN_SCHEDULE: u16 = 1 << 2;
+pub(super) const DOMAIN_COFFEE: u16 = 1 << 3;
+pub(super) const DOMAIN_DINING: u16 = 1 << 4;
+pub(super) const DOMAIN_SHOPPING: u16 = 1 << 5;
+pub(super) const DOMAIN_TRAVEL: u16 = 1 << 6;
+pub(super) const DOMAIN_INSIGHT: u16 = 1 << 7;
+
+// Multi-dimensional domain bitmask across Mail, Business, Schedule, Coffee, Dining,
+// Shopping/Budget, Travel, and Research/Insight so modeled user preferences match
+// high-level scenarios proactively without literal keyword overlap.
+pub(super) fn domain_mask(s: &str) -> u16 {
     let lower = s.to_lowercase();
     let has = |needles: &[&str]| needles.iter().any(|k| lower.contains(k));
-    let mut mask = 0u8;
+    let mut mask = 0u16;
+    if has(&[
+        "邮件",
+        "邮箱",
+        "回信",
+        "收件箱",
+        "发信",
+        "抄送",
+        "密送",
+        "草稿",
+        "跟进信",
+        "跟进邮件",
+        "催复",
+        "未回",
+        "落款",
+        "敬语",
+        "gmail",
+        "outlook",
+        "email",
+        "inbox",
+        "follow-up",
+        "follow up",
+        "cc ",
+        "subject line",
+    ]) {
+        mask |= DOMAIN_MAIL;
+    }
+    if has(&[
+        "生意",
+        "客户",
+        "报价",
+        "毛利",
+        "利润",
+        "净利",
+        "成本",
+        "让利",
+        "账期",
+        "回款",
+        "尾款",
+        "定金",
+        "应收",
+        "发票",
+        "合同",
+        "条款",
+        "供应商",
+        "进货",
+        "拿货",
+        "1688",
+        "选品",
+        "库存",
+        "周转",
+        "客单价",
+        "复购",
+        "营收",
+        "现金流",
+        "订单",
+        "批发",
+        "外贸",
+        "跨境",
+        "门店",
+        "经营",
+        "谈单",
+        "成交",
+        "business",
+        "client",
+        "customer",
+        "quote",
+        "margin",
+        "profit",
+        "invoice",
+        "receivable",
+        "payment term",
+        "supplier",
+        "inventory",
+        "revenue",
+        "cashflow",
+        "deal",
+    ]) {
+        mask |= DOMAIN_BUSINESS;
+    }
+    if has(&[
+        "日程", "日历", "会议", "开会", "约见", "拜访", "待办", "截止", "排期", "周报", "复盘",
+        "早会", "晨会", "议程", "提醒", "calendar", "schedule", "meeting", "agenda", "deadline",
+        "standup",
+    ]) {
+        mask |= DOMAIN_SCHEDULE;
+    }
     if has(&[
         "咖啡",
         "拿铁",
@@ -409,7 +691,7 @@ pub(super) fn domain_mask(s: &str) -> u8 {
         "cotti",
         "starbucks",
     ]) {
-        mask |= 0b0001;
+        mask |= DOMAIN_COFFEE;
     }
     if has(&[
         "外卖",
@@ -450,7 +732,7 @@ pub(super) fn domain_mask(s: &str) -> u8 {
         "allergy",
         "diet",
     ]) {
-        mask |= 0b0010;
+        mask |= DOMAIN_DINING;
     }
     if has(&[
         "比价",
@@ -477,13 +759,13 @@ pub(super) fn domain_mask(s: &str) -> u8 {
         "封顶",
         "cheaper",
         "save money",
-        "deal",
+        " coupon",
         "coupon",
         "discount",
         "budget",
         "lowest price",
     ]) {
-        mask |= 0b0100;
+        mask |= DOMAIN_SHOPPING;
     }
     if has(&[
         "打车",
@@ -507,6 +789,8 @@ pub(super) fn domain_mask(s: &str) -> u8 {
         "安静",
         "行李",
         "直飞",
+        "差旅",
+        "出差",
         "ride",
         "taxi",
         "flight",
@@ -516,7 +800,25 @@ pub(super) fn domain_mask(s: &str) -> u8 {
         "non-smoking",
         "quiet room",
     ]) {
-        mask |= 0b1000;
+        mask |= DOMAIN_TRAVEL;
+    }
+    if has(&[
+        "行业",
+        "趋势",
+        "竞品",
+        "市场",
+        "调研",
+        "报告",
+        "论文",
+        "文献",
+        "代码",
+        "arxiv",
+        "github",
+        "competitor",
+        "market",
+        "research",
+    ]) {
+        mask |= DOMAIN_INSIGHT;
     }
     mask
 }
@@ -539,10 +841,15 @@ pub(super) fn domain_rules(state: &State, query: &str, limit: usize) -> Vec<Stri
                 .iter()
                 .filter(|term| lower.contains(term.as_str()))
                 .count();
-            // General budget/deal rules (0b0100) also assist money-saving queries in other domains,
-            // without leaking coffee/food taste rules into unrelated shopping cards.
-            let budget_bonus = usize::from(q_mask != 0 && (r_mask & 0b0100) != 0);
-            let total = domain_overlap * 3 + term_hits + budget_bonus;
+            // General budget/deal rules (DOMAIN_SHOPPING) also assist money-saving queries in lifestyle domains,
+            // while business redlines assist email/client queries without leaking taste rules across domains.
+            let lifestyle_mask = DOMAIN_COFFEE | DOMAIN_DINING | DOMAIN_SHOPPING | DOMAIN_TRAVEL;
+            let work_mask = DOMAIN_MAIL | DOMAIN_BUSINESS | DOMAIN_SCHEDULE;
+            let cross_bonus = usize::from(
+                ((q_mask & lifestyle_mask) != 0 && (r_mask & DOMAIN_SHOPPING) != 0)
+                    || ((q_mask & work_mask) != 0 && (r_mask & DOMAIN_BUSINESS) != 0),
+            );
+            let total = domain_overlap * 3 + term_hits + cross_bonus;
             (total > 0).then_some((std::cmp::Reverse((total, updated(r))), raw.to_owned()))
         })
         .collect();
@@ -880,23 +1187,97 @@ pub(super) async fn rename(state: &State, name: &str) -> Api<()> {
 }
 
 pub(super) async fn remember(state: &State, key: &str, text: &str) -> Api<()> {
-    if !learning(state) {
-        return Ok(());
+    remember_batch(state, &[(key.to_owned(), text.to_owned())])
+        .await
+        .map(|_| ())
+}
+
+/// Commits one or more learned preferences in a single serialized atomic batch transaction
+/// (one fsync on `MEMORY.md` or one single-writer batch `Mutation` on `redb`), guaranteeing
+/// zero lost writes under concurrent multi-domain updates.
+pub(super) async fn remember_batch(state: &State, entries: &[(String, String)]) -> Api<usize> {
+    if entries.is_empty() || !learning(state) {
+        return Ok(0);
     }
-    let key = normalized(key);
-    if key.chars().count() > 128 || key.chars().any(char::is_control) {
-        return Err(Fault::bad("invalid preference key"));
+    for (k, _) in entries {
+        let norm_k = normalized(k);
+        if norm_k.chars().count() > 128 || norm_k.chars().any(char::is_control) {
+            return Err(Fault::bad("invalid preference key"));
+        }
     }
-    write(
-        state,
-        Edit::Rule {
-            id: None,
-            text: Some(text.into()),
-            forget: false,
-        },
-        Some(&key),
-    )
-    .await
+    let guard = state.memory_writer.clone().lock_owned().await;
+    let build_batch_tx = |db: &Document| -> Api<Option<(Mutation, usize)>> {
+        if !enabled(db) {
+            return Ok(None);
+        }
+        let old = db.get(Table::Accounts, ACCOUNT);
+        let mut settings = old.cloned().unwrap_or_else(|| json!({}));
+        if !settings.is_object() {
+            return Err(Error::Storage.into());
+        }
+        let mut working = db.clone();
+        let mut tx = Mutation::default();
+        let mut guard_keys = HashSet::new();
+        let mut applied = 0usize;
+        for (raw_key, raw_text) in entries {
+            let norm_key = normalized(raw_key);
+            if let Some(change) =
+                rule_change(&working, None, Some(raw_text), false, Some(&norm_key))?
+            {
+                if guard_keys.insert(change.1.clone()) {
+                    tx.guards.push(Guard::Expected(
+                        Table::Preferences,
+                        change.1.clone(),
+                        db.get(Table::Preferences, &change.1).cloned(),
+                    ));
+                }
+                if let Some(ref val) = change.2 {
+                    working.rows.insert(change.1.clone(), val.clone());
+                }
+                tx.changes.push(change);
+                applied += 1;
+            }
+        }
+        if applied == 0 {
+            return Ok(None);
+        }
+        settings["memory_revision"] = json!(new_id());
+        tx.guards.push(Guard::Expected(
+            Table::Accounts,
+            ACCOUNT.into(),
+            old.cloned(),
+        ));
+        tx.changes
+            .push(Change(Table::Accounts, ACCOUNT.into(), Some(settings)));
+        Ok(Some((tx, applied)))
+    };
+
+    if let Some(file) = state.memory_file.clone() {
+        let current = file.live.load_full();
+        let Some((tx, count)) = build_batch_tx(&current)? else {
+            return Ok(0);
+        };
+        tokio::task::spawn_blocking(move || {
+            let _guard = guard;
+            file.commit(&current, tx)
+        })
+        .await
+        .map_err(|_| Fault::from(Error::Storage))??;
+        return Ok(count);
+    }
+
+    for _ in 0..8 {
+        let snap = snapshot(state);
+        let Some((tx, count)) = build_batch_tx(&snap)? else {
+            return Ok(0);
+        };
+        match state.store.write(tx).await {
+            Err(Error::Conflict) => continue,
+            Ok(_) => return Ok(count),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Err(Error::Conflict.into())
 }
 
 pub(super) async fn forget(state: &State, id: &str) -> Api<()> {
@@ -910,4 +1291,68 @@ pub(super) async fn forget(state: &State, id: &str) -> Api<()> {
         None,
     )
     .await
+}
+
+#[cfg(test)]
+mod concurrency_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn concurrent_user_modeling_and_batch_preference_writes_have_zero_lost_writes() {
+        let _ = rustls_rustcrypto::provider().install_default();
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::new(
+            Store::open(dir.path().join("model_stress.redb"), 64).unwrap(),
+            None,
+        )
+        .provider_storage(dir.path().join("provider.secret"))
+        .unwrap();
+
+        let mut writers = tokio::task::JoinSet::new();
+        for i in 0..24usize {
+            let st = state.clone();
+            writers.spawn(async move {
+                let batch = vec![
+                    (
+                        String::new(),
+                        format!("客户分组规则 #{i}：报价前先核对毛利不低于 35%"),
+                    ),
+                    (
+                        String::new(),
+                        format!("邮件跟进偏好 #{i}：重要客户回信 24 小时内跟进"),
+                    ),
+                ];
+                let saved = remember_batch(&st, &batch).await.unwrap();
+                assert_eq!(saved, 2);
+            });
+        }
+
+        let mut readers = tokio::task::JoinSet::new();
+        for r in 0..64usize {
+            let st = state.clone();
+            readers.spawn(async move {
+                let view = user_model(&st, r % 2 == 0);
+                let _ = domain_rules(&st, "客户邮件与生意报价毛利", 4);
+                assert!(view.care_items.len() <= 4);
+            });
+        }
+
+        while let Some(res) = writers.join_next().await {
+            res.expect("batch writer panicked");
+        }
+        while let Some(res) = readers.join_next().await {
+            res.expect("lock-free reader panicked");
+        }
+
+        let all = rules(&state);
+        assert_eq!(
+            all.len(),
+            48,
+            "All 48 concurrent batch-written multi-domain rules must persist with zero lost writes"
+        );
+        let final_model = user_model(&state, false);
+        assert!(!final_model.business_rules.is_empty());
+        assert!(!final_model.mail_rules.is_empty());
+        assert_eq!(final_model.care_items.len(), 4);
+    }
 }

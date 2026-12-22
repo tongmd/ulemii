@@ -74,6 +74,7 @@ pub(super) fn tools(catalog: &Value) -> Vec<Value> {
     list.push(define("show_widget","Show a one-off chart, checklist or input form inline when explicitly requested. Give a short answer and 1 to 16 labels. For bars supply one numeric value per label.",
         json!({"kind":{"type":"string","enum":["bars","checklist","form"]},"title":{"type":"string"},"answer":{"type":"string"},"labels":{"type":"array","items":{"type":"string"}},"values":{"type":"array","items":{"type":"number"}}}),
         json!(["kind","title","answer","labels"])));
+    list.push(live_ui::tool_definition());
     list.extend(lookup::definitions());
     // Only the desktop can return a public answer without another model turn.
     if let Some(search) = list
@@ -251,6 +252,7 @@ fn dispatch_only(name: &str) -> bool {
     matches!(
         name,
         "show_widget"
+            | "show_ui"
             | "show_connection"
             | "remember_preference"
             | "create_app"
@@ -400,6 +402,12 @@ async fn route(
     let settings = studio::load(&state.store);
     row["revision"] = json!(settings.revision);
     let mut messages = prompts::start(&settings.desktop);
+    if !q.team && q.focus.is_none() {
+        messages.push(prompts::guidance(
+            "Interactive inline UI",
+            live_ui::PROMPT_GUIDE,
+        ));
+    }
     let browse_revision = (!q.team && multidrive::active(state)).then(|| {
         messages.push(prompts::guidance(
             "Virtual screen feed browser",
@@ -472,7 +480,11 @@ async fn route(
                     q.locale.as_deref(),
                 )
                 .await;
-                let mut reply = json!({"intent":"answered","answer":polished});
+                let (clean_answer, extracted_ui) = live_ui::extract_from_answer(&polished);
+                let mut reply = json!({"intent":"answered","answer":clean_answer});
+                if let Some(ui) = extracted_ui {
+                    reply["ui"] = ui;
+                }
                 if let Some(feed) = digest {
                     reply["multidrive"] = feed;
                 }
@@ -536,6 +548,21 @@ async fn route(
                 }
                 return connections::proposal(state, name, &args, en, &revisions);
             }
+            if name == "show_ui" {
+                let (answer, ui) = live_ui::validate_tool_args(&args).map_err(|_| bad_reply())?;
+                let mut reply = json!({
+                    "intent": "answered",
+                    "answer": answer,
+                    "ui": ui,
+                });
+                if let Some(feed) = digest {
+                    reply["multidrive"] = feed;
+                }
+                if let Some(pref) = &learned_pref {
+                    reply["remembered_preference"] = json!(pref);
+                }
+                return Ok(reply);
+            }
             if name == "show_widget" {
                 let kind = text(&args["kind"])?;
                 let labels = args["labels"].as_array().ok_or_else(bad_reply)?;
@@ -582,6 +609,15 @@ async fn route(
             }
             if name == "repair_control" {
                 let focus = q.focus.as_ref().ok_or_else(bad_reply)?;
+                if let Some(ref ctrl) = q.recent_control {
+                    evolve::record_signal(
+                        state,
+                        &focus.id,
+                        evolve::SignalKind::ControlFriction {
+                            control_id: ctrl.clone(),
+                        },
+                    );
+                }
                 return Ok(
                     json!({"intent":"modify_app","app_id":focus.id,"version":focus.version,"repair":true}),
                 );
@@ -704,11 +740,12 @@ async fn route(
             .filter_map(|call| read_source(call["name"].as_str()?));
         tools.retain(|tool| {
             let name = tool["function"]["name"].as_str().unwrap();
-            !matches!(name, "use_skill" | "analyze_table")
-                && !name.starts_with("mcp_")
-                && !dispatch_only(name)
-                && !connections::write(name)
-                && read_source(name).is_none_or(|source| sources.clone().all(|s| s == source))
+            (name == "show_ui" && sources.clone().all(|s| s != "workspace"))
+                || (!matches!(name, "use_skill" | "analyze_table")
+                    && !name.starts_with("mcp_")
+                    && !dispatch_only(name)
+                    && !connections::write(name)
+                    && read_source(name).is_none_or(|source| sources.clone().all(|s| s == source)))
         });
         if table.is_some() {
             tools.push(tables::tool());
