@@ -247,6 +247,8 @@ ULEMI_BIN="$PWD/target/release/ulemi" node --test crates/ulemi-server/tests/work
 
 ## Contributors
 
+Thanks to [@Kaiyue-Zhang](https://github.com/Kaiyue-Zhang) for contributing to Ulemii.
+
 [Meet the contributors](https://github.com/tongmd/ulemii/graphs/contributors) or [report a problem](https://github.com/tongmd/ulemii/issues). For a decision that went wrong, include what you asked for, what Ulemii suggested and which constraint it missed. Remove personal details and credentials.
 
 ## Citation
