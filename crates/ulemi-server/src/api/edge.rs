@@ -1105,8 +1105,9 @@ fn inspect_audio_bytes(bytes: &[u8]) -> AudioStats {
         let mut sum_sq = 0.0f64;
         let mut count = 0usize;
         if bits == 16 {
-            for chunk in pcm.chunks_exact(2).take(160_000) {
-                let s = i16::from_le_bytes([chunk[0], chunk[1]]) as f64 / 32768.0;
+            let (samples, _) = pcm.as_chunks::<2>();
+            for &sample in samples.iter().take(160_000) {
+                let s = i16::from_le_bytes(sample) as f64 / 32768.0;
                 sum_sq += s * s;
                 count += 1;
             }
