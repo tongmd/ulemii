@@ -221,6 +221,8 @@ Stop the server before copying the entire data directory. Keep the database, its
 
 The native clients in this repository connect to [app.ulemii.com](https://app.ulemii.com/). For a self-hosted workspace, open its URL in your mobile browser.
 
+In **Mini apps**, open **… → Add to home screen** on a generated app, or choose the same action under **Manage** while using it. Confirm in the launcher or browser. The shortcut uses the app's own artwork and opens the same app and records in your workspace.
+
 - **Android** · [Download the signed APK](https://app.ulemii.com/ulemii.apk) for Android 8 or later. To build locally, use JDK 17 and Android SDK 35. Run `./gradlew assembleDebug` in [apps/mobile/android](apps/mobile/android/).
 - **iOS** · Open [LiveUI.xcodeproj](apps/mobile/ios/LiveUI.xcodeproj/) in Xcode, choose the `LiveUI` scheme and set your signing team for a physical device. You can also open an app link in Safari and choose **Share → Add to Home Screen**.
 
