@@ -193,13 +193,90 @@ test('studio, model calls and trace receipts', {timeout: 30000}, async t => {
   assert.deepEqual((await get('studio')).settings.skills, []);
 });
 
+test('generated app shortcuts use the selected app artwork and reopen it from the home screen', {timeout: 30000}, async t => {
+  const {chromium} = require('playwright');
+  const title = '茶 & 咖啡 "清单"';
+  const spec = {
+    mode: 'a2ui', title,
+    icon: {bg: '#F5EEDD', paths: [['#134422', 'M12 14H52V50H12Z']]},
+    root: {id: 'bag', type: 'Checklist', props: {items: ['咖啡豆','茶叶']}}
+  };
+  const base = await start(t, (_, res) => reply(res, JSON.stringify(spec)));
+  const origin = new URL(base).origin;
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({locale:'zh-CN', viewport:{width:360,height:740}});
+  context.setDefaultTimeout(8000);
+  const page = await context.newPage();
+  await page.goto(origin + '/#apps');
+  await page.click('#gallery-create');
+  await page.fill('.gallery-new textarea', '创建一个饮料采购清单');
+  await page.click('.gallery-new button.primary');
+  await page.locator('#stage-title').filter({hasText:title}).waitFor();
+  const id = new URL(page.url()).hash.slice('#app/'.length);
+  const path = '/mini/' + id + '/';
+  await page.click('#minimize');
+  await page.locator('#cards .app-more').click();
+  assert.equal(await page.locator('.pin-row strong').innerText(), title);
+  const [tab] = await Promise.all([
+    context.waitForEvent('page'),
+    page.getByRole('button', {name:'添加到主屏幕'}).click()
+  ]);
+  await tab.locator('.pin-help').waitFor();
+  assert.equal(await page.locator('.pin-help a').getAttribute('href'), origin + path + '?pin=1');
+  assert.equal(await tab.locator('meta[name=apple-mobile-web-app-title]').getAttribute('content'), title);
+  for (const rel of ['icon', 'apple-touch-icon']) {
+    assert.equal(await tab.locator('link[rel=' + rel + ']').getAttribute('href'), path + 'icon.png');
+  }
+  const manifest = await (await fetch(origin + path + 'app.webmanifest')).json();
+  assert.equal(manifest.name, title);
+  assert.equal(manifest.start_url, path);
+  // Exercise the PNG conversion, not just the SVG preview or manifest reference.
+  const pixels = await tab.evaluate(async src => {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image,0,0);
+    return [0,256].map(i => Array.from(ctx.getImageData(i,i,1,1).data));
+  }, manifest.icons[0].src);
+  assert.deepEqual(pixels, [[245,238,221,255],[19,68,34,255]]);
+  await tab.goto(origin + manifest.start_url);
+  await tab.getByRole('checkbox', {name:'咖啡豆'}).waitFor();
+  assert.equal(tab.url(), origin + path + '#app/' + id);
+  assert.equal(await tab.locator('#drawer').isVisible(), false);
+  assert.equal((await (await fetch(base + 'apps')).json()).apps[0].pinned, false);
+
+  // Observe the Android WebView handoff without installing a real shortcut.
+  const phone = await browser.newPage({userAgent:'Android UlemiAndroid/3 UlemiPhone/1'});
+  await phone.goto(origin + '/#apps');
+  await phone.locator('#cards .app-more').click();
+  const cdp = await phone.context().newCDPSession(phone);
+  await cdp.send('Page.enable');
+  const request = once(cdp, 'Page.frameRequestedNavigation');
+  await phone.click('#pin-shortcut');
+  const [{url}] = await request;
+  const target = new URL(url);
+  assert.equal(target.protocol + '//' + target.host, 'ulemi://pin');
+  assert.equal(target.searchParams.get('id'), id);
+  assert.equal(target.searchParams.get('title'), title);
+  const icon = Buffer.from(target.searchParams.get('icon'), 'base64');
+  assert.equal(icon.readUInt32BE(16), 192);
+  await phone.evaluate(id => window.openPinnedApp(id), id);
+  await phone.getByRole('checkbox', {name:'咖啡豆'}).waitFor();
+});
+
 test('home shortcuts reopen the same workspace app, including from another tab', {timeout: 55000}, async t => {
   const {chromium} = require('playwright');
   const {readFile} = require('node:fs/promises');
   const base = await start(t, () => assert.fail('unexpected model access'));
   const origin = new URL(base).origin;
   const entries = await (await fetch(base + 'library')).json();
-  assert.equal(entries.length, 32);
+  // The consumer catalog excludes the two developer-only apps.
+  assert.equal(entries.length, 30);
+  assert.ok(!entries.some(({id}) => ['prompt-lab','training-desk'].includes(id)));
   assert.equal(new Set(entries.map(item => item.id)).size, entries.length);
   assert.equal((await fetch(base + 'library/daily-draw/download/zh')).status, 404);
 

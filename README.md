@@ -221,6 +221,10 @@ Stop the server before copying the entire data directory. Keep the database, its
 
 The native clients in this repository connect to [app.ulemii.com](https://app.ulemii.com/). For a self-hosted workspace, open its URL in your mobile browser.
 
+In **Mini apps**, open **… → Add to home screen** on a generated app, or choose the same action under **Manage** while using it. Confirm in the launcher or browser. The shortcut uses the app's own artwork and opens the same app and records in your workspace.
+
+For Meituan delivery, pair an Android phone in **Connections → Phone virtual-screen apps** and connect a supported multiDrive model account. Search for a dish or restaurant under **Meituan delivery**. Ulemii uses one read-only screen to compare menu items and fees. Tap **Order in Meituan** in the Android client to search for the selected item in Meituan Waimai or Meituan. On web or iOS, copy the search text. Choose options, check the delivery address and total, and submit the order in Meituan.
+
 - **Android** · [Download the signed APK](https://app.ulemii.com/ulemii.apk) for Android 8 or later. To build locally, use JDK 17 and Android SDK 35. Run `./gradlew assembleDebug` in [apps/mobile/android](apps/mobile/android/).
 - **iOS** · Open [LiveUI.xcodeproj](apps/mobile/ios/LiveUI.xcodeproj/) in Xcode, choose the `LiveUI` scheme and set your signing team for a physical device. You can also open an app link in Safari and choose **Share → Add to Home Screen**.
 

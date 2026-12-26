@@ -2879,6 +2879,8 @@ async function multidriveDetail(initial){
   }
   body.append(controls);
 
+  if(md.enabled && md.healthy && md.devices>0)body.append(takeoutSearch(md.revision || ''));
+
   if(md.local_control){
     const pairCard=element('section','cg-card');
     const pairHead=element('header','md-head');
@@ -2958,6 +2960,46 @@ async function multidriveDetail(initial){
     }
     body.append(chips);
   }
+}
+
+function takeoutSearch(revision){
+  const card=element('section','cg-card');
+  const field=element('label','cg-field');
+  field.append(element('span','',tr('美团外卖','Meituan delivery')));
+  const input=element('input');
+  input.type='search';
+  input.maxLength=80;
+  input.placeholder=tr('输入菜品或店名','Dish or restaurant');
+  field.append(input);
+  const results=element('div');
+  results.setAttribute('aria-live','polite');
+  const search=actionButton(tr('查外卖','Find delivery'),async()=>{
+    const query=input.value.trim();
+    if(!query)return input.focus();
+    results.textContent=tr('正在用手机查菜单和配送费…','Checking menus and delivery fees on your phone…');
+    try{
+      const data=await api('/api/multidrive/takeout','POST',{query,expected:revision});
+      if(input.value.trim()===query && card.isConnected)results.replaceChildren(renderMultidriveDigest(data));
+    }catch(error){
+      results.replaceChildren();
+      if(error.status===409)throw new Error(tr('连接已更改，请重新打开多屏设置。','Connection changed. Reopen phone settings.'));
+      throw error;
+    }
+  },'primary');
+  input.oninput=()=>results.replaceChildren();
+  input.onkeydown=e=>{
+    if(e.key==='Enter'&&!e.isComposing){e.preventDefault();search.click();}
+  };
+  const controls=actionsLine(search);
+  if(nativePhone && !iosPhone){
+    controls.append(actionButton(tr('直接在美团搜索','Search in Meituan'),()=>{
+      const query=input.value.trim();
+      if(!query)return input.focus();
+      return phoneRequest('meituanTakeout',{query});
+    }));
+  }
+  card.append(field,controls,results);
+  return card;
 }
 
 function svgNode(tag,attrs={}){
@@ -3045,6 +3087,18 @@ function submitFollowupPrompt(promptText){
   else goal.focus();
 }
 
+function takeoutAction(query){
+  const open=nativePhone && !iosPhone;
+  return actionsLine(actionButton(
+    open?tr('去美团点餐','Order in Meituan'):tr('复制到美团搜索','Copy for Meituan'),
+    async()=>{
+      if(open)return phoneRequest('meituanTakeout',{query});
+      await copyAnswer(query);
+      notice(tr('已复制，请在美团外卖中搜索。','Copied. Search in Meituan delivery.'),true);
+    },'md-btn-primary'
+  ));
+}
+
 function renderMultidriveDigest(data){
   const card=element('section','md-digest');
   if(!data||typeof data!=='object')return card;
@@ -3054,7 +3108,7 @@ function renderMultidriveDigest(data){
   const multiApp=data.app==='multi'||(Array.isArray(data.apps)&&data.apps.length>1);
 
   const head=element('header','md-head');
-  head.append(multidriveAppIcon(data.app,appName));
+  head.append(multidriveAppIcon(data.app==='meituan-waimai'?'meituan':data.app,appName));
   const titleWrap=element('div','md-head-text');
   const doneCount=lanes.filter(l=>l.status==='succeeded').length;
   const statusText=doneCount===lanes.length && lanes.length
@@ -3087,6 +3141,7 @@ function renderMultidriveDigest(data){
   const body=element('div','md-body');
 
   function laneLabel(lane,idx){
+    if(lane.app==='meituan-waimai')return tr('美团外卖','Meituan delivery');
     const lApp=locale==='en'?(lane.app_en||lane.app_zh):(lane.app_zh||lane.app_en);
     const prefix=multiApp&&lApp?`${lApp} `:'';
     const angle=lane.angle||tr(`虚拟屏 ${idx+1}`,`Screen ${idx+1}`);
@@ -3113,11 +3168,11 @@ function renderMultidriveDigest(data){
     let count=0;
     for(const [idx,lane] of lanes.entries()){
       if(selected>=0&&idx!==selected)continue;
-      const items=Array.isArray(lane.items)?lane.items:[];
+      const items=Array.isArray(lane.items)?lane.items.filter(i=>i.title||i.summary):[];
+      const delivery=lane.app==='meituan-waimai' && lane.status==='succeeded';
       const tagText=laneLabel(lane,idx);
       if(items.length){
         for(const item of items){
-          if(!item.title&&!item.summary)continue;
           count++;
           const row=element('article','md-row');
           const top=element('div','md-row-top');
@@ -3131,6 +3186,7 @@ function renderMultidriveDigest(data){
           row.append(top);
           if(item.summary)row.append(element('p','md-summary',item.summary));
           if(item.caution)row.append(element('p','md-caution',item.caution));
+          if(delivery && item.title)row.append(takeoutAction(item.title));
           list.append(row);
         }
       }else if(lane.summary||lane.status){
@@ -3150,6 +3206,7 @@ function renderMultidriveDigest(data){
         if(lane.summary)row.append(element('p','md-summary',lane.summary));
         list.append(row);
       }
+      if(delivery && data.topic && !items.some(i=>i.title))list.append(takeoutAction(data.topic));
     }
     if(!count){
       list.append(element('p','md-empty',tr('虚拟屏尚未返回可展示的条目。','No curated items returned from virtual screens yet.')));
@@ -3170,6 +3227,13 @@ function renderMultidriveDigest(data){
   }
   renderBody();
   card.append(body);
+  if(lanes.some(l=>l.app==='meituan-waimai')){
+    const hasMeals=lanes.some(l=>l.app==='meituan-waimai' && l.status==='succeeded' && (l.summary||l.items?.some(item=>item.title||item.summary)));
+    card.append(element('p','md-summary',hasMeals
+      ? tr('在美团核对规格、配送地址和总价后自行下单。','Review options, delivery address and total in Meituan before placing your order.')
+      : tr('未读到餐品，请检查多屏账号连接和美团登录状态。','No dishes returned. Check the multiDrive connection and Meituan sign-in.')));
+    if(data.app==='meituan-waimai')return card;
+  }
 
   const appTargets=Array.isArray(data.apps)&&data.apps.length
     ? data.apps.map(a=>locale==='en'?(a.label_en||a.package):(a.label_zh||a.package)).join('、')
