@@ -114,10 +114,9 @@ pub(super) async fn open(
 async fn prepare(state: &State, file: &str, revision: &String, dir: &TempDir) -> Api<Stage> {
     connections::unchanged(state, "drive", Some(revision))?;
     let result = connections::drive_download(state, file, &dir.path().join("source")).await;
-    if connections::revoked(state, "drive", &result) {
+    if connections::reconnect_card(state, "drive", Some(revision), &result)?.is_some() {
         return Ok(Stage::Reconnect);
     }
-    connections::unchanged(state, "drive", Some(revision))?;
     let kind =
         result.map_err(|_| Fault(StatusCode::BAD_GATEWAY, "Drive download failed".into()))?;
     let _permit = RENDERS.try_acquire().map_err(|_| Error::Overloaded)?;

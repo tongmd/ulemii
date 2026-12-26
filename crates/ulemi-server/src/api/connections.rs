@@ -514,15 +514,31 @@ pub(super) fn proposal(
 }
 
 const CHANGED: &str = "Account or confirmation changed";
+const RECONNECT: &str = "Reconnect your account";
 const REVOKED: &str = "Account authorization revoked. Reconnect your account.";
 
-pub(super) fn revoked<T>(state: &State, id: &str, result: &Result<T, String>) -> bool {
-    result.as_ref().is_err_and(|e| e == REVOKED)
+// A revoked grant was removed atomically. GitHub 401s and unreadable
+// credentials keep their row, so check its revision before offering a retry.
+pub(super) fn reconnect_card<T>(
+    state: &State,
+    id: &str,
+    planned: Option<&String>,
+    result: &Result<T, String>,
+) -> Api<Option<Value>> {
+    if result.as_ref().is_err_and(|e| e == REVOKED)
         && state
             .store
             .snapshot()
             .get(Table::Preferences, &key(id))
             .is_none()
+    {
+        return Ok(Some(json!({"connection":id})));
+    }
+    unchanged(state, id, planned)?;
+    Ok(result
+        .as_ref()
+        .is_err_and(|e| e == RECONNECT)
+        .then(|| json!({"connection":id,"reconnect_revision":planned})))
 }
 
 fn verify(state: &State, id: &str, rev: &str, approval: Option<&Value>) -> Result<(), String> {

@@ -687,6 +687,25 @@ fn card(target: &str, en: bool) -> Value {
     reply
 }
 
+// A bare 连 is also used in 连续 and 连…都. Match it as a command only
+// when the object is a service name, using the same aliases as the card.
+fn short_connection_target(s: &str) -> Option<&str> {
+    let s = s.trim_end_matches(['了', '吗', '吧']).trim();
+    let s = after(s, "麻烦你|麻烦|请").unwrap_or(s);
+    let s = after(s, "帮我|给我|我想要|我想|我要|想要").unwrap_or(s);
+    let target = if let Some(rest) = after(s, "重新连|重连|再连|连不上|连不了|连") {
+        let rest = after(rest, "一下|一连").unwrap_or(rest);
+        rest.split(['和', '、', ',', '，']).next()?.trim()
+    } else {
+        ["掉线", "断开", "断连", "连不上", "连不了"]
+            .iter()
+            .find_map(|suffix| s.strip_suffix(suffix))?
+            .trim()
+    };
+    let target = after(target, "我的").unwrap_or(target);
+    Some(target.trim_end_matches("mcp").trim())
+}
+
 pub(super) fn connection_request(q: &Question, status: &Status) -> Option<Value> {
     let s = clean(&q.prompt).to_lowercase();
     let s = s.trim_end_matches(['?', '？']);
@@ -699,7 +718,8 @@ pub(super) fn connection_request(q: &Question, status: &Status) -> Option<Value>
         return None;
     }
     let en = q.locale.as_deref() == Some("en");
-    let manage = matches!(s, "连接" | "授权" | "权限" | "connections" | "permissions")
+    let short = short_connection_target(s);
+    let mut manage = matches!(s, "连接" | "授权" | "权限" | "connections" | "permissions")
         || any(
             s,
             concat!(
@@ -711,6 +731,7 @@ pub(super) fn connection_request(q: &Question, status: &Status) -> Option<Value>
     // Exclude the service name itself when looking for a Google Drive request.
     let rest;
     let s = if status.contains_key("multidrive") && any(s, "multidrive|多屏代刷") {
+        manage |= matches!(short, Some("multidrive" | "多屏代刷"));
         ids.push("multidrive");
         rest = s.replace("multidrive", "");
         rest.as_str()
@@ -739,6 +760,11 @@ pub(super) fn connection_request(q: &Question, status: &Status) -> Option<Value>
         ("phone.devices", "传感器|sensors"),
     ] {
         if any(s, words) {
+            manage |= short.is_some_and(|name| {
+                words
+                    .split('|')
+                    .any(|alias| name == alias || after(name, "google|谷歌") == Some(alias))
+            });
             ids.push(key);
         }
     }
@@ -750,6 +776,7 @@ pub(super) fn connection_request(q: &Question, status: &Status) -> Option<Value>
             if service == "github" {
                 ids.retain(|id| *id != "github");
             }
+            manage |= short.is_some_and(|name| name.eq_ignore_ascii_case(service));
             ids.push(id.as_str());
         }
     }
@@ -839,6 +866,43 @@ pub(super) async fn dispatch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn colloquial_connection_requests_open_the_requested_service_only() {
+        let status = Status::from([
+            ("drive".into(), "disconnected"),
+            ("github".into(), "connected"),
+            ("mcp:github".into(), "disconnected"),
+        ]);
+        let route = |prompt: &str| {
+            let q = serde_json::from_value(json!({"request_id":"ask","prompt":prompt})).unwrap();
+            connection_request(&q, &status).map(|reply| reply["connection"].clone())
+        };
+        for (prompt, id) in [
+            ("我要连google drive", "drive"),
+            ("请帮我连一下我的谷歌云盘", "drive"),
+            ("Google Drive 掉线了", "drive"),
+            ("连不上 Google Drive", "drive"),
+            ("帮我连一下 GitHub", "github"),
+            ("帮我重连GitHub", "github"),
+            ("GitHub 断开了", "github"),
+            ("我要连 GitHub MCP", "mcp:github"),
+            ("我要连 Google Drive 和 GitHub", "all"),
+        ] {
+            assert_eq!(route(prompt), Some(json!(id)), "{prompt}");
+        }
+        for prompt in [
+            "GitHub 连续两次构建失败",
+            "我连 GitHub 都打不开",
+            "帮我查 GitHub Actions 为什么掉线了",
+            "翻译我要连 Google Drive",
+            "我要连 OneDrive",
+            "我要连 multiDrive",
+            "查看 GitHub 的提交",
+        ] {
+            assert_eq!(route(prompt), None, "{prompt}");
+        }
+    }
 
     #[test]
     fn multidrive_and_google_drive_have_separate_connection_targets() {

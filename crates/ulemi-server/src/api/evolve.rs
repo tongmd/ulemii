@@ -332,12 +332,9 @@ pub(super) fn preserves_contracts(baseline: &AppSpec, candidate: &AppSpec) -> bo
             if !old_ids.is_subset(&new_ids) || !old_keys.is_subset(&new_keys) {
                 return false;
             }
-            // Adaptive edit budget: silent polish must stay surgical (<= 45% size delta + 2048 bytes).
+            // Limit the size change to half the original length plus 2048 bytes.
             let diff = old_html.len().abs_diff(new_html.len());
-            if diff > old_html.len() / 2 + 2048 {
-                return false;
-            }
-            true
+            diff <= old_html.len() / 2 + 2048
         }
         (
             AppSpec::A2ui {
