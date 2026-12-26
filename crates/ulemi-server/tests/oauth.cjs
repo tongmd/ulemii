@@ -66,7 +66,7 @@ test('same-account OAuth, PKCE, refresh and isolated grants survive restart', as
   const pending = new Map(),
     errors = [],
     metrics = { cal: 0, mcp: 0, refresh: 0, googleAuth: 0, githubAuth: 0, githubRead: 0 };
-  let audit = '', activeScope = '', failRefresh, failDrive,
+  let audit = '', activeScope = '', failRefresh, failDrive, failGitHub, cancelLink = false,
     owner,
     guest,
     child,
@@ -132,6 +132,7 @@ test('same-account OAuth, PKCE, refresh and isolated grants survive restart', as
           } else assert.ok(scope.includes('/auth/calendar.events'));
           assert.equal(sp.get('access_type'), 'offline');
         }
+        if (cancelLink) return res.writeHead(303, { Location: target + '?state=' + sp.get('state') + '&error=access_denied' }).end();
         pending.set(id, { client, scope, target, challenge: sp.get('code_challenge'), actor: sp.get('fixture') });
         return res.writeHead(303, { Location: target + '?state=' + sp.get('state') + '&code=' + id }).end();
       }
@@ -180,6 +181,7 @@ test('same-account OAuth, PKCE, refresh and isolated grants survive restart', as
         if (actor) return send({ id: 10000 + Number(actor), login: 'github-' + actor });
         assert.equal(req.headers.authorization, 'Bearer ' + secrets[3]);
         metrics.githubRead++;
+        if (failGitHub) return failGitHub(res);
         return send({ id: 2345, login: 'hello-github' });
       }
       if (p === '/www.googleapis.com/drive/v3/files') {
@@ -552,6 +554,47 @@ test('same-account OAuth, PKCE, refresh and isolated grants survive restart', as
     assert.deepEqual(new Set(events), new Set(stages.map(stage => '[drive-link] ' + stage)));
     assert.ok(![...secrets, session, pass, linked.account].some(s => audit.includes(s)));
     await mobile.close();
+    // Start in chat, including when a stale grant still looks connected.
+    // A cancelled reconnect must not require disconnecting the old grant first.
+    const chat = await owner.newPage();
+    chat.setDefaultTimeout(8000);
+    await chat.route('**/*', r => ([origin, provider].includes(new URL(r.request().url()).origin) ? r.continue() : r.abort()));
+    for (const [id, prompt] of [['drive', '我要连google drive'], ['github', '帮我连一下 GitHub']]) {
+      const account = async () => (await api(owner, 'connections')).find(row => row.id === id);
+      const openCard = async (text, state) => {
+        await chat.goto('/');
+        await chat.fill('#goal', text);
+        await chat.click('#create');
+        const turn = chat.locator('.desk-turn').filter({ hasText: text }).last();
+        return turn.locator(`.connection-card[data-target="${id}"] [data-state="${state}"] button`);
+      };
+      const authorize = async (button, result) => {
+        await Promise.all([
+          chat.waitForURL(origin + '/?connected=' + result, { waitUntil: 'commit' }),
+          button.click(),
+        ]);
+        await chat.locator('#drawer[open]').waitFor();
+      };
+      await authorize(await openCard(prompt, 'off'), id);
+      const linked = await account();
+      assert.ok(linked.account);
+      if (id === 'github') {
+        failGitHub = reject(401, 'unauthorized');
+        const rejected = await ask('gh-rejected', owner);
+        failGitHub = undefined;
+        assert.equal(rejected.connection, id);
+        assert.equal(rejected.reconnect_revision, linked.revision);
+        assert.equal((await account()).revision, linked.revision);
+      }
+      for (const cancel of [true, false]) {
+        await (await openCard('重连' + id, 'connected')).click();
+        cancelLink = cancel;
+        await authorize(chat.getByRole('button', { name: /^(Reconnect|重新连接)$/ }), cancel ? 'error' : id);
+        assert.equal((await account()).revision === linked.revision, cancel);
+      }
+      await api(owner, 'connections/' + id, 'PUT', { account: '', expected: linked.account }, 204);
+    }
+    await chat.close();
     await identityChecks({ api, browser, origin, provider, dir, owner, guest, start, stop });
     // Sign-in and account tools can be configured independently. Missing
     // credentials and accidentally reused clients never enable Google tools.

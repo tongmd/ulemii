@@ -694,16 +694,18 @@ async fn route(
             } else {
                 read_tool(state, q, &catalog, name, &args).await
             };
-            if let Some(service) = connections::service(name) {
-                if connections::revoked(state, service, &result) {
-                    let answer = if en {
-                        "Reconnect this account to continue."
-                    } else {
-                        "请重新连接这个账号后再试。"
-                    };
-                    return Ok(json!({"intent":"answered","answer":answer,"connection":service}));
-                }
-                connections::unchanged(state, service, revisions.get(service))?;
+            if let Some(service) = connections::service(name)
+                && let Some(mut card) =
+                    connections::reconnect_card(state, service, revisions.get(service), &result)?
+            {
+                let answer = if en {
+                    "Reconnect this account to continue."
+                } else {
+                    "请重新连接这个账号后再试。"
+                };
+                card["intent"] = json!("answered");
+                card["answer"] = json!(answer);
+                return Ok(card);
             }
             trace::record(row, name, &args, &result, started);
             if name == "sheets_read" {

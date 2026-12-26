@@ -914,10 +914,11 @@ function driveFeedback(reason){
   note.setAttribute('role',ok?'status':'alert');
   body.prepend(note);body.scrollTop=0;
 }
-async function connectDrive(event,nativeLink){
+async function connectDrive(event,nativeLink,previous){
   const button=event.currentTarget;
   if(!event.isTrusted||window!==window.top||document.hidden||!button.isConnected||driveLinking)return;
   const mobile=!!iosPhone||!!nativeLink, endpoint='/api/connections/drive';
+  const expected=previous?.account||'',revision=previous?.revision||'';
   const started=Date.now(),space=phoneSpace,original=button.textContent;
   driveLinking=true;
   ++connectionRevision;
@@ -926,8 +927,8 @@ async function connectDrive(event,nativeLink){
   try{
     const ready=preparedDrive;
     preparedDrive=null;
-    const target=mobile&&ready?.space===space&&ready?.expires>started?ready.target:
-      await accountLink(endpoint,{expected:''},mobile);
+    const target=mobile&&ready?.space===space&&ready.revision===revision&&ready.expires>started?ready.target:
+      await accountLink(endpoint,{expected},mobile);
     if(!button.isConnected||phoneSpace!==space)return;
     if(!mobile){
       if(nativePhone)return await phoneRequest('openBrowser',{path:target.pathname});
@@ -937,14 +938,14 @@ async function connectDrive(event,nativeLink){
     // Native checks a fresh gesture. Keep only an unopened, session-bound
     // ticket in memory if creating it consumed most of the five-second window.
     if(Date.now()-started>4000||document.hidden){
-      preparedDrive={target,space,expires:started+540000};
+      preparedDrive={target,space,revision,expires:started+540000};
       return driveFeedback('retryTap');
     }
     const reply=await phoneRequest('linkAccount',{path:target.pathname}).catch(()=>null);
     if(!/^[a-f0-9]{64}$/.test(reply?.code||''))return driveFeedback('cancelled');
     await api(endpoint+'/complete','POST',{code:reply.code,ticket:target.pathname.split('/').pop()});
     const service=verifiedDrive(await api('/api/connections').catch(()=>null));
-    if(!service)return driveFeedback('unverified');
+    if(!service||service.revision===revision)return driveFeedback('unverified');
     if(button.isConnected&&button.closest('dialog[open]'))serviceDetail(service,false,true);
     driveFeedback('connected');
   }catch(error){
@@ -1193,6 +1194,11 @@ function serviceDetail(r,external,nativeLink){
   body.append(goConnections());
   const endpoint=(external?'/api/mcp/':'/api/connections/')+encodeURIComponent(r.id);
   const update=async payload=>{await api(endpoint,'PUT',payload);await connectionsDrawer();};
+  const link=async event=>{
+    if(r.id==='drive')return connectDrive(event,nativeLink,r);
+    if(await authorizeAccount(endpoint,{expected:r.account||''},!!nativeLink) && body.isConnected && $('#drawer').open)
+      await connectionsDrawer();
+  };
   if(linked){
     body.append(element('p','',r.account||tr('已连接','Connected')));
     if(r.last_used)body.append(element('small','',lastUse(r.last_used)));
@@ -1202,6 +1208,11 @@ function serviceDetail(r,external,nativeLink){
         await connectionsDrawer();
       });
       body.append(group(rowItem(rule.scope||t(rule.name),lastUse(rule.last_used),null,revoke)));
+    }
+    if(!external&&r.source==='oauth'&&r.oauth){
+      body.append(element('p','',tr('重新授权成功后会替换当前账号连接，并清除之前记住的操作权限。取消授权会保留原连接。',
+        'Reconnecting replaces this connection and clears remembered permissions. Cancelling keeps the current connection.')),
+        actionButton(tr('重新连接','Reconnect'),link,'primary'));
     }
     body.append(actionButton(tr('断开连接','Disconnect'),()=>update(external?{enabled:false,expected:r.revision}:{account:'',expected:r.account})));
   }else if(external){
@@ -1223,11 +1234,7 @@ function serviceDetail(r,external,nativeLink){
     if(r.oauth){
       body.append(element('p','',r.oauth==='github'?tr('GitHub 会请求仓库读写权限。发布内容需要单独确认。','GitHub requests repository access. Publishing requires separate confirmation.'):
         tr('在 Google 核对当前服务需要的权限。','Review permissions for this service with Google.')));
-      body.append(actionButton(tr('登录并连接','Sign in to connect'),async event=>{
-        if(r.id==='drive')return connectDrive(event,nativeLink);
-        if(await authorizeAccount(endpoint,{expected:''},!!nativeLink) && body.isConnected && $('#drawer').open)
-          await connectionsDrawer();
-      },'primary'));
+      body.append(actionButton(tr('登录并连接','Sign in to connect'),link,'primary'));
     }
     if(r.available?.length)body.append(group(...r.available.map(account=>rowItem(account,tr('使用此账号','Use this account'),()=>update({account,expected:''})))));
   }
@@ -1936,6 +1943,7 @@ function renderConnectionCard(turn,row){
   if(window!==window.top || typeof row.connection!=='string')return;
   const card=element('section','connection-card');
   card.dataset.target=row.connection;
+  if(row.reconnect_revision)card.dataset.reconnectRevision=row.reconnect_revision;
   const hint=element('div','link-hint');
   hint.append(breathingNode());
   card.append(hint);
@@ -2074,6 +2082,8 @@ function paintConnection(card,accounts,servers,status,info,multidrive,chatgpt,ag
   if(all||serviceName(target)){
     const rows=accounts?.filter(r=>all||target===r.id).map(r=>{
       const title=serviceName(r.id)||r.id;
+      if(r.account&&r.revision&&r.revision===card.dataset.reconnectRevision)
+        return line(title,'permission',manage,()=>serviceDetail(r,false,status?.nativeLink));
       if(!r.account&&!r.oauth&&!r.available?.length)return line(title,'unsupported');
       const direct=!r.account&&r.oauth&&!r.available?.length;
       if(direct&&r.id==='drive')return line(title,'off',connect,event=>connectDrive(event,status?.nativeLink));
@@ -2081,6 +2091,8 @@ function paintConnection(card,accounts,servers,status,info,multidrive,chatgpt,ag
         ()=>authorizeAccount('/api/connections/'+encodeURIComponent(r.id),{expected:''},!!status?.nativeLink):
         ()=>serviceDetail(r,false,status?.nativeLink));
     })||[line(all?accountTitle:serviceName(target),'failed')];
+    if(!all&&!rows.length)rows.push(line(serviceName(target),'unsupported',null,null,
+      tr('当前工作区未启用此服务，请联系管理员。','This service is not enabled for this workspace. Contact your administrator.')));
     groupRows('accounts',accountTitle,rows);
   }
   const phoneLabels={

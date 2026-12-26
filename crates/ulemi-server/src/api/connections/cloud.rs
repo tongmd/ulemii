@@ -5,7 +5,6 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use reqwest::{Client, RequestBuilder, Url};
 use std::sync::LazyLock;
 
-const RECONNECT: &str = "Reconnect your account";
 const FAILED: &str = "Service request failed. Check account access and service availability.";
 const DRIVE: &str = "https://www.googleapis.com/drive/v3/files";
 static SLOTS: Semaphore = Semaphore::const_new(16);

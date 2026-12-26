@@ -84,10 +84,9 @@ pub(super) async fn account_tool(
         .map_err(|_| Error::Overloaded)?;
     let result = connections::execute(&state, name, &req.args, None).await;
     validate()?;
-    if connections::revoked(&state, service, &result) {
-        return Ok(Json(json!({"connection":service})));
+    if let Some(card) = connections::reconnect_card(&state, service, Some(expected), &result)? {
+        return Ok(Json(card));
     }
-    connections::unchanged(&state, service, Some(expected))?;
     let result = result.map_err(|err| Fault(StatusCode::BAD_GATEWAY, err))?;
     Ok(Json(json!({"result":result})))
 }
