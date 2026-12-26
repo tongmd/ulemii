@@ -648,7 +648,7 @@ type Status = BTreeMap<String, &'static str>;
 pub(super) fn statuses(state: &State, q: &Question) -> Status {
     let mut all = connections::statuses(state);
     all.extend(mcp::statuses(state));
-    if !state.guest && multidrive::configured().is_some() {
+    if !state.guest && multidrive::configured_for(state).is_some() {
         let status = if multidrive::active(state) {
             "connected"
         } else {

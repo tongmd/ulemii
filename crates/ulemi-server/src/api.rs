@@ -393,6 +393,7 @@ pub fn router(state: State) -> Router {
         )
         .route("/api/multidrive/pair", post(multidrive::pair))
         .route("/api/multidrive/connect", post(multidrive::connect_local))
+        .route("/api/multidrive/takeout", post(multidrive::takeout))
         .route("/api/mcp/{id}", axum::routing::put(mcp::select))
         .route("/api/traces/{id}", get(trace::read))
         .route(
@@ -956,7 +957,7 @@ async fn generate(
         connections::read_reference(),
         task.input.prompt
     );
-    if multidrive::configured().is_some() {
+    if multidrive::active(state) {
         prompt.push_str(multidrive::GENERATOR_REFERENCE);
     }
     if let Some(site) = &state.publisher {
