@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>From chat to mini app · Ulemii</title>
+  <meta name="description" content="Watch Ulemii remember how you travel, compare the full cost of two flights and build a fare checker you can reuse. Try the example with your own numbers.">
+  <link rel="icon" href="../../assets/favicon-96x96.png">
+  <link rel="stylesheet" href="film.css">
+  <script defer src="demo.js"></script>
+</head>
+<body>
+  <header>
+    <a class="wordmark" href="https://ulemii.com/">
+      <img width="46" height="46" src="../../assets/bear.png" alt="">Ulemii
+    </a>
+    <a class="trial" href="https://docs.google.com/forms/d/e/1FAIpQLSckrULbwm5t1j0UiV7KwVIUwq2-qsMnI4pkikL7Ii1J6K55QA/viewform">Apply for trial <span aria-hidden="true">↗</span></a>
+  </header>
+  <main>
+    <h1>Build an app <em>just by asking.</em></h1>
+    <p class="intro">Ulemii remembers how you travel, compares fares with bag fees included, and turns the conversation into a mini app for your next trip.</p>
+    <a class="skip" href="#checker">Try the fare checker ↓</a>
+    <div class="showcase">
+      <section class="film" aria-label="Product film">
+        <div class="screen">
+          <video controls playsinline preload="none" width="1920" height="1080" poster="poster.jpg" aria-label="From chat to mini app, 25 seconds, English with open captions">
+            <source media="(max-width: 600px)" src="vertical.mp4" type="video/mp4">
+            <source src="x.mp4" type="video/mp4">
+            <a href="x.mp4">Watch the film</a>
+          </video>
+          <button id="play" type="button" hidden aria-label="Play Ulemii demo, 25 seconds">
+            <span>▶ &nbsp; Play demo &nbsp; · &nbsp; 0:25</span>
+          </button>
+        </div>
+        <details>
+          <summary>English transcript</summary>
+          <p>Watch this chat become an app. Ulemii remembers I check a bag when I fly home. It adds the $55 bag fee. Standard saves me $35.</p>
+          <p>This time? Just a carry-on. Now Basic saves me $20. I ask Ulemii to build a fare checker. Next trip, I just change the prices. Apply for trial.</p>
+        </details>
+      </section>
+      <form id="checker" aria-labelledby="demo-heading" autocomplete="off">
+        <div class="row">
+          <h2 id="demo-heading">Try the fare checker</h2>
+          <button type="reset">Reset</button>
+        </div>
+        <p class="hint">Change the demo fares or travel light.</p>
+        <div class="row route" aria-label="San Francisco to New York">
+          SFO <span class="flight" aria-hidden="true">✈︎</span> JFK
+        </div>
+        <label class="bag">
+          <input type="checkbox" id="checked" checked> Check one bag
+        </label>
+        <div class="prices">
+          <label>Basic fare
+            <span class="field">$ <input type="number" min="0" max="99999" step="0.01" id="basic" value="189" required inputmode="decimal"></span>
+          </label>
+          <label>Standard fare
+            <span class="field">$ <input type="number" min="0" max="99999" step="0.01" id="standard" value="209" required inputmode="decimal"></span>
+          </label>
+          <label>Basic bag fee
+            <span class="field">$ <input type="number" min="0" max="99999" step="0.01" id="fee" value="55" required inputmode="decimal"></span>
+          </label>
+          <p>Standard bag fee <strong>Included</strong></p>
+        </div>
+        <output for="basic standard fee checked" aria-live="polite" aria-atomic="true">
+          <strong id="saving">Standard saves $35</strong>
+          <span id="totals">Basic $244 · Standard $209</span>
+        </output>
+        <noscript>Turn on JavaScript to recalculate the fares.</noscript>
+      </form>
+    </div>
+  </main>
+</body>
+</html>
