@@ -4,6 +4,22 @@
 use super::*;
 use sha2::{Digest, Sha256};
 
+// Preserve the stock workspace for hosted, guest and native clients.
+// Only opted-in CLI workspaces load the focus renderer and style sheet.
+pub(super) fn shell(enabled: bool) -> &'static str {
+    const INDEX: &str = include_str!("../../../../web/index.html");
+    static CONNECTED: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        INDEX.replacen(
+            "</title>",
+            r#"</title>
+  <link rel="stylesheet" href="/deskbot.css">
+  <script data-cfasync="false" defer src="/deskbot.js"></script>"#,
+            1,
+        )
+    });
+    if enabled { &CONNECTED } else { INDEX }
+}
+
 pub(super) struct Bridge {
     workspace: String,
     endpoint: String,
@@ -556,6 +572,15 @@ pub(super) async fn progress(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_connected_workspaces_load_controls() {
+        assert!(!shell(false).contains("/deskbot."));
+        let html = shell(true);
+        assert_eq!(html.matches("/deskbot.css").count(), 1);
+        assert_eq!(html.matches("/deskbot.js").count(), 1);
+        assert!(html.find("/deskbot.js").unwrap() < html.find("/app.js").unwrap());
+    }
 
     #[test]
     fn explicit_build_only() {

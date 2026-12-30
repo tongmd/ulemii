@@ -240,7 +240,9 @@ pub fn router(state: State) -> Router {
         )
         .route(
             "/",
-            get(|| async { Html(include_str!("../../../web/index.html")) }),
+            get(|Extract(state): Extract<State>| async move {
+                Html(deskbot::shell(state.deskbot.is_some()))
+            }),
         )
         .route(
             "/live-ui.js",
