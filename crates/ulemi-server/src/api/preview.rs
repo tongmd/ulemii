@@ -222,6 +222,8 @@ mod tests {
                     "api::preview::tests::preview_lifecycle_is_bound_to_app_and_version",
                 ])
                 .env_clear()
+                .env("TMP", dir.path())
+                .env("TEMP", dir.path())
                 .env("HOME", dir.path())
                 .env("PATH", dir.path())
                 .env("ULEMI_PREVIEW_FIXTURE", "1")

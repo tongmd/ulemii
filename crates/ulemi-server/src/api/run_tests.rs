@@ -198,6 +198,8 @@ async fn guest_workspaces_isolate_host_services() {
                 "api::run_tests::guest_workspaces_isolate_host_services",
             ])
             .env_clear()
+            .env("TMP", dir.path())
+            .env("TEMP", dir.path())
             .env("ULEMI_GUEST_FIXTURE", "1")
             .env("HOME", dir.path())
             .env("PATH", dir.path())
