@@ -612,7 +612,7 @@ mod tests {
             "1.1 hours",
             "-1 hour",
             "一个半小时",
-            "1hOur 10 min",
+            "1 hour 10 min",
         ] {
             assert!(build(prompt, None).is_err(), "{prompt}");
         }

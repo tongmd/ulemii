@@ -12,3 +12,15 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --locked --release
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: DeskBot adapter and mobile handoff
+        run: |
+          python -B -m unittest discover -s examples/deskbot -v
+          npm install --prefix "$RUNNER_TEMP/focus" --no-audit --no-fund --no-package-lock playwright@1.59.1
+          export NODE_PATH="$RUNNER_TEMP/focus/node_modules"
+          node "$NODE_PATH/playwright/cli.js" install chromium --with-deps --only-shell
+          node crates/ulemi-server/tests/deskbot.cjs
+        env:
+          ULEMI_BIN: ${{ github.workspace }}/target/release/ulemi
