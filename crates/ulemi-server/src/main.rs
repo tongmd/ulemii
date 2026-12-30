@@ -36,8 +36,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 return Err("set ULEMI_TOKEN before binding to a non-loopback address".into());
             }
             let store = Store::open(&db, 1024)?;
-            let state =
-                api::State::new(store, token).provider_storage(db.with_added_extension("key"))?;
+            let state = api::State::new(store, token)
+                .provider_storage(db.with_added_extension("key"))?
+                .with_deskbot_from_env()
+                .await?;
             let listener = tokio::net::TcpListener::bind((host, port)).await?;
             api::startup(&state).await?;
             eprintln!("Ulemii listening on http://{}", listener.local_addr()?);

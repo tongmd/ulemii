@@ -379,6 +379,24 @@ async fn route(
     if let Some(reply) = edge::answer_audio_turn(state, q).await? {
         return Ok(reply);
     }
+    if state.deskbot.is_some()
+        && q.focus.is_none()
+        && !q.team
+        && q.skill.is_none()
+        && q.audio_b64.is_none()
+        && deskbot::intent(&q.prompt)
+    {
+        return Ok(json!({"intent":"create_app","prompt":q.prompt}));
+    }
+    if state.deskbot.is_some()
+        && !q.team
+        && q.skill.is_none()
+        && q.audio_b64.is_none()
+        && let Some(focus) = &q.focus
+        && let Some(reply) = deskbot::progress(state, &focus.id, focus.version, &q.prompt).await?
+    {
+        return Ok(reply);
+    }
     if let Some(reply) = personal::local(state, q).await? {
         return Ok(reply);
     }

@@ -152,8 +152,9 @@ if (android) window.addEventListener('message',event => {
     port.postMessage(JSON.stringify({id,url,method:options.method,body:options.body}));
   });
 });
-async function api(url, method = 'GET', data) {
+async function api(url, method = 'GET', data, signal) {
   const options = {method};
+  if (signal) options.signal = signal;
   if (data !== undefined) {
     options.headers = {'Content-Type':'application/json'};
     options.body = JSON.stringify(data);
@@ -759,6 +760,7 @@ function renderGallery() {
   }
 }
 function closeView(id) {
+  views.get(id)?.stopDeskbot?.();
   views.get(id)?.tools?.close();
   views.get(id)?.view.remove();
   views.delete(id);
@@ -931,6 +933,12 @@ function frameFor(app,preview=false) {
   return frame;
 }
 function renderStage() {
+  current.stopDeskbot?.();
+  if (current.deskbot && window.mountDeskbot) {
+    const app = current;
+    app.stopDeskbot = window.mountDeskbot(app,api,tr,requestId,()=>current===app && !document.hidden);
+    return;
+  }
   current.view.replaceChildren(current.spec.mode === 'html' ? frameFor(current) : renderNode(current.spec.root,current.id,0));
   if (current.spec.mode==='a2ui') decoratePlanner(current);
 }
@@ -3129,7 +3137,7 @@ function followRegion() {
   if (locale === next) return;
   locale = next;
   language();
-  if (current?.spec.mode === 'a2ui') renderStage();
+  if (current?.spec.mode === 'a2ui' || current?.deskbot) renderStage();
 }
 window.addEventListener('languagechange',followRegion);
 window.addEventListener('pageshow',event=>{ if (event.persisted) void refreshAssistant(); followRegion(); });

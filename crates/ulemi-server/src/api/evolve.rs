@@ -523,6 +523,10 @@ pub(super) async fn evolve_app_once(
         let Some(stored) = snap.get(Table::Apps, &account_key(app_id)) else {
             return Ok(false);
         };
+        if deskbot::duration(&stored["spec"]).is_some() {
+            // Host-rendered controls use an exact first-party template.
+            return Ok(false);
+        }
         let Some(ver) = stored["version"].as_u64() else {
             return Ok(false);
         };
