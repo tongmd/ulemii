@@ -21,21 +21,54 @@ class Demo(unittest.TestCase):
             verify(path, "usb")
         with tempfile.TemporaryDirectory() as root:
             copy = pathlib.Path(root) / "trial.jsonl"
-            for mutation in ("extra", "wrong_round", "wrong_remaining", "from_app"):
+            for mutation in (
+                "extra",
+                "wrong_round",
+                "wrong_remaining",
+                "from_app",
+                "replayed_pause",
+                "offline_pause",
+                "wrong_duration",
+                "revoked_open",
+                "finished_at_rejoin",
+                "session_switch",
+                "missing_open",
+                "wrong_elapsed",
+                "mixed_progress",
+                "changed_on_rejoin",
+            ):
                 rows = [json.loads(line) for line in path.read_text().splitlines()]
                 paused = next(e for e in rows if e.get("phase") == "paused")
+                opened = next(e for e in rows if e["action"] == "open" and e.get("phase") == "paused")
+                rejoined = next(e for e in rows if e["action"] == "pair" and e.get("round_index"))
                 if mutation == "extra":
                     rows[-1]["prompt"] = "private"
                 if mutation == "wrong_round":
-                    next(e for e in rows if e["action"] == "pair" and e.get("round_index"))[
-                        "round_index"
-                    ] += 1
+                    rejoined["round_index"] += 1
                 if mutation == "wrong_remaining":
-                    next(e for e in rows if e["action"] == "open" and e.get("phase") == "paused")[
-                        "remaining_ms"
-                    ] += 1
+                    opened["remaining_ms"] += 1
                 if mutation == "from_app":
                     paused.update(action="pause", result="applied")
+                if mutation == "replayed_pause":
+                    rows.insert(rows.index(paused), dict(paused, action="pause", result="replayed"))
+                if mutation == "offline_pause":
+                    paused.update(state="offline", result="offline")
+                if mutation == "wrong_duration":
+                    opened["minutes"] = 26
+                if mutation == "revoked_open":
+                    opened.update(result="revoked")
+                if mutation == "finished_at_rejoin":
+                    rejoined.update(phase="finished", remaining_ms=0)
+                if mutation == "session_switch":
+                    rows.insert(rows.index(paused), dict(paused, action="pair", result="paired"))
+                if mutation == "missing_open":
+                    rows.pop(0)
+                if mutation == "wrong_elapsed":
+                    rejoined["elapsed_ms"] = 10000000
+                if mutation == "mixed_progress":
+                    rows.insert(rows.index(opened), dict(opened, action="read", remaining_ms=2000))
+                if mutation == "changed_on_rejoin":
+                    rejoined.update(phase="paused")
                 copy.write_text("".join(json.dumps(r) + "\n" for r in rows))
                 with self.assertRaises(ValueError, msg=mutation):
                     verify(copy, "simulated")
@@ -103,7 +136,9 @@ class Demo(unittest.TestCase):
                         for _ in range(100):
                             self.assertIsNone(child.poll())
                             try:
-                                with http.open(f"http://127.0.0.1:{port}/api/apps", timeout=0.5) as response:
+                                with http.open(
+                                    f"http://127.0.0.1:{port}/api/apps", timeout=0.5
+                                ) as response:
                                     self.assertEqual(response.status, 200)
                                     break
                             except OSError:

@@ -188,6 +188,51 @@ async function main() {
     await phase(mobile,'paused');
     assert.equal(await mobile.locator('.df-time').innerText(),remaining);
     await capture(mobile,'06-restored');
+    // The workspace keeps minimized apps in memory. A cached confirmation
+    // must disappear, and the clock must be re-read before enabling buttons.
+    await mobile.locator('.df-link-button').tap();
+    await mobile.locator('.df-actions:visible .df-primary').filter({hasText:'确定'}).waitFor();
+    await mobile.locator('#minimize').tap();
+    await mobile.waitForURL(base+'/#apps');
+    await mobile.evaluate(()=>window.activeRoutePromise());
+    let allowReply;
+    const held = new Promise(resolve=>{ allowReply = resolve; });
+    await mobile.route(resource+'/deskbot', async route=>{
+      if(route.request().postDataJSON().action === 'open') await held;
+      return route.continue();
+    });
+    try {
+      await Promise.all([
+        mobile.waitForRequest(req=>req.url()===resource+'/deskbot'
+          && req.postDataJSON().action==='open',{timeout:9000}),
+        mobile.locator('#cards .tile[data-id="'+id+'"]').tap(),
+      ]);
+      await state(mobile,'loading');
+      assert.equal(await mobile.locator('.df-actions:visible').count(),0);
+    } finally {
+      allowReply();
+    }
+    await phase(mobile,'paused');
+    await mobile.unroute(resource+'/deskbot');
+    assert.equal(await mobile.locator('.df-time').innerText(),remaining);
+    assert.equal(await mobile.locator('[data-action=resume]').isVisible(),true);
+    // Simulate the document lifecycle when a phone locks mid-confirmation.
+    // A return from the background is a fresh read, not another app open.
+    await mobile.locator('.df-link-button').tap();
+    await mobile.evaluate(()=>{
+      Object.defineProperty(document,'hidden',{value:true, configurable:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await state(mobile,'loading');
+    assert.equal(await mobile.locator('.df-actions:visible').count(),0);
+    assert.equal(await mobile.locator('.df-time').innerText(),'−−:−−');
+    await mobile.evaluate(()=>{
+      delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await phase(mobile,'paused');
+    assert.equal(await mobile.locator('.df-time').innerText(),remaining);
+    assert.equal(await mobile.locator('[data-action=resume]').isVisible(),true);
     await both('running','desktopResume',()=>pc.locator('[data-action=resume]').click());
     sent('offline');
     await state(mobile,'offline');
@@ -245,7 +290,7 @@ async function main() {
       ['t_ms','elapsed_ms','source','action','result','state','phase','minutes','remaining_ms','feedback','round_index'].includes(k))));
     if(out) await fs.writeFile(path.join(out,'simulated.jsonl'),trace);
     results.checks = ['authorized mobile and desktop','wrong code','create and pair','pause and reopen',
-      'focused answer','app isolation','lost HTTP acknowledgement','disconnect and pair again','race',
+      'cached gallery reopen','tab visibility','focused answer','app isolation','lost HTTP acknowledgement','disconnect and pair again','race',
       'retire on delete','redacted timeline'];
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify(results));

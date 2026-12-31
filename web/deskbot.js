@@ -185,7 +185,7 @@ window.mountDeskbot = function (app, api, tr, requestId, visible) {
   }
   async function act(input) {
     if (!active() || busy) return;
-    ++seq;
+    const token = ++seq;
     busy = true;
     prompt = null;
     paint();
@@ -196,20 +196,21 @@ window.mountDeskbot = function (app, api, tr, requestId, visible) {
       catch (e) {
         // Retain the operation id on an ambiguous transport failure. The
         // adapter checks its receipt before asking the device to do anything.
-        if ((e.status && e.status !== 503) || !active()) throw e;
+        if ((e.status && e.status !== 503) || !active() || token !== seq) throw e;
         next = await send(cmd);
       }
       // A freshly opened USB console may need one 10 s HELLO period.
       // Keep this user gesture in memory only, scoped to the visible view.
       for (let i=0; i<22 && input.action==='pair' && next.state==='discovering' && !next.problem; i++) {
+        if (!active() || token !== seq) return;
         update(next);
         await new Promise(resolve=>setTimeout(resolve,550));
-        if (!active()) return;
+        if (!active() || token !== seq) return;
         next = await send(cmd);
       }
-      if (!stopped) update(next);
+      if (!stopped && token === seq) update(next);
     } catch (e) {
-      if (!stopped) update({state:e.status === 409 || e.status === 404 ? 'changed' : 'unavailable'});
+      if (!stopped && token === seq) update({state:e.status === 409 || e.status === 404 ? 'changed' : 'unavailable'});
     } finally {
       busy = false;
       if (!stopped) paint();
@@ -227,12 +228,29 @@ window.mountDeskbot = function (app, api, tr, requestId, visible) {
   paint();
   void read();
   const poll = setInterval(read, 420), render = setInterval(tick, 200);
-  document.addEventListener('visibilitychange', read);
+  function visibility() {
+    if (!document.hidden) return void read();
+    // The user may interact with the physical clock while this tab sleeps.
+    // Discard any confirmation and wait for a live reading on return.
+    ++seq;
+    for (const request of pending) request.abort();
+    prompt = null;
+    code.value = '';
+    error.textContent = '';
+    if (data.state !== 'changed') update({state:'loading'});
+    // tick() normally skips background documents. Clear the old reading
+    // synchronously so it cannot flash when the tab becomes visible again.
+    timer.textContent = '−−:−−';
+    dial.style.setProperty('--df-angle','0deg');
+  }
+  document.addEventListener('visibilitychange', visibility);
   return () => {
+    if (stopped) return;
     stopped = true;
+    code.value = '';
     for (const request of pending) request.abort();
     clearInterval(poll);
     clearInterval(render);
-    document.removeEventListener('visibilitychange', read);
+    document.removeEventListener('visibilitychange', visibility);
   };
 };

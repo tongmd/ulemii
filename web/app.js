@@ -816,6 +816,7 @@ async function routeInner(loaded) {
     deskView = nextView;
   }
   if (current && current.id !== id) {
+    current.stopDeskbot?.();
     delete current.lastControl;
     current.draft = goal.value;
     current.revision = revision;
@@ -842,6 +843,9 @@ async function routeInner(loaded) {
   if (previous && !loaded) {
     current = previous;
     current.view.hidden = false;
+    // Cached timer controls belong to the previous visit. Reopen against
+    // the current clock before offering any actions or confirmation.
+    if (reopening && current.deskbot) renderStage();
     document.title = previous.spec.title;
     $('#stage-title').textContent = previous.spec.title;
     $('#stage-icon').replaceChildren(appIcon(previous));
@@ -936,7 +940,7 @@ function renderStage() {
   current.stopDeskbot?.();
   if (current.deskbot && window.mountDeskbot) {
     const app = current;
-    app.stopDeskbot = window.mountDeskbot(app,api,tr,requestId,()=>current===app && !document.hidden);
+    app.stopDeskbot = window.mountDeskbot(app,api,tr,requestId,()=>current===app && !app.view.hidden && !document.hidden);
     return;
   }
   current.view.replaceChildren(current.spec.mode === 'html' ? frameFor(current) : renderNode(current.spec.root,current.id,0));
