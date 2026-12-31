@@ -1,7 +1,9 @@
 """Optional conformance test against DeskBot-Hardware/tests/ulemii_transport.cc."""
 
+import json
 import os
 import subprocess
+import time
 import unittest
 from body import SerialBody, Unavailable
 from bridge import Adapter
@@ -39,9 +41,44 @@ class Pipe:
         self.is_open = False
 
 
+class DropStart(Pipe):
+    """Drop one request or consume its reply before the adapter can see it."""
+
+    def __init__(self, proc, direction):
+        super().__init__(proc)
+        self.direction = direction
+        self.operators = []
+        self.emitted = 0
+        self.missing = False
+
+    def write(self, data):
+        self.missing = False
+        op = json.loads(data)["operation"]
+        self.operators.append(op)
+        if op.startswith("focus.start:"):
+            if self.direction == "outbound":
+                self.direction = None
+                self.missing = True
+                return len(data)
+            self.emitted += 1
+            if self.direction == "reply":
+                self.direction = None
+                size = super().write(data)
+                super().read_until()
+                self.missing = True
+                return size
+        return super().write(data)
+
+    def read_until(self, *args, **kwargs):
+        if self.missing:
+            time.sleep(0.055)
+            return b""
+        return super().read_until(*args, **kwargs)
+
+
 @unittest.skipUnless(os.getenv("DESKBOT_TEST_PEER"), "requires optional C++ host fixture")
 class Conformance(unittest.TestCase):
-    def peer(self):
+    def peer(self, drop=None):
         proc = subprocess.Popen(
             [os.environ["DESKBOT_TEST_PEER"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE
         )
@@ -53,12 +90,31 @@ class Conformance(unittest.TestCase):
 
         self.addCleanup(close)
         dev = SerialBody.__new__(SerialBody)
-        dev.serial = Pipe(proc)
+        dev.serial = DropStart(proc, drop) if drop else Pipe(proc)
         dev.firmware = "a" * 64
         dev.target = dev.boot = dev.session = None
         dev.next_send = dev.last_hello = 0
         dev.partial = b""
         return dev
+
+    def test_start_reconciles_both_wire_faults_with_one_native_round(self):
+        for direction, attempts in (("outbound", 2), ("reply", 1)):
+            with self.subTest(direction=direction):
+                dev = self.peer(direction)
+                adapter = Adapter(dev, ":memory:")
+                self.addCleanup(adapter.db.close)
+                first = adapter.request(cmd("pair", code=adapter.code))
+                request = cmd("start", first, minutes=25)
+                outcome = adapter.request(request)
+                self.assertEqual((outcome["result"], outcome["feedback"]), ("applied", "presented"))
+                self.assertEqual(adapter.request(request)["result"], "replayed")
+                live = dev.read()
+                self.assertEqual((live["round"], live["phase"]), (1, "running"))
+                ops = dev.serial.operators
+                writes = [op for op in ops if op.startswith("focus.start:")]
+                self.assertEqual((len(writes), len(set(writes)), dev.serial.emitted), (attempts, 1, 1))
+                self.assertEqual(ops[ops.index(writes[0]) + 1], "focus.read")
+                dev.release()
 
     def test_adapter_reconnects_to_the_same_native_clock(self):
         dev = self.peer()

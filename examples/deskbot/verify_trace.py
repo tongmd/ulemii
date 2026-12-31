@@ -7,7 +7,9 @@ from pathlib import Path
 from body import _unique
 
 
-def verify(path, source):
+def verify(path, source, pause_at="body"):
+    if pause_at not in ("body", "app") or source not in ("simulated", "usb"):
+        raise ValueError("Select a supported recording and pause origin")
     allowed = {
         "source": {source},
         "action": set("open read pair disconnect retire start pause resume cancel".split()),
@@ -70,15 +72,19 @@ def verify(path, source):
     number = events[first]["round_index"]
     live = dict(state="connected", round_index=number, minutes=events[first]["minutes"])
     cue = find("cue receipt", first, feedback="presented", phase="running", **live)
-    pause = find("pause readback", cue + 1, action="read", result="ok", phase="paused", **live)
+    origin = (
+        {"action": "read", "result": "ok"} if pause_at == "body" else {"action": "pause", "result": "applied"}
+    )
+    pause = find("pause", cue + 1, phase="paused", **origin, **live)
     remaining = events[pause]["remaining_ms"]
     # A replay can also acknowledge an app pause that lost its original
     # response. Treat that case as ambiguous, not as a physical handoff.
     if any(
-        e["action"] == "pause" and e["result"] in {"applied", "replayed", "offline"}
+        e.get("phase") == "paused"
+        or (e["action"] == "pause" and e["result"] in {"applied", "replayed", "offline"})
         for e in events[first:pause]
     ):
-        raise ValueError("Expected a pause originating outside the app")
+        raise ValueError("The pause origin is ambiguous")
     restored = find(
         "same paused value on reopen",
         pause + 1,
@@ -112,7 +118,11 @@ def verify(path, source):
     ):
         raise ValueError("The paused progress changed before reopening")
     return dict(
-        source=source, round_index=number, paused_and_reopened_ms=remaining, starts_through_repair=1
+        source=source,
+        pause_at=pause_at,
+        round_index=number,
+        paused_and_reopened_ms=remaining,
+        starts_through_repair=1,
     )
 
 
@@ -120,8 +130,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
     parser.add_argument("--source", choices=["simulated", "usb"], required=True)
+    parser.add_argument("--pause-at", choices=["body", "app"], default="body")
     args = parser.parse_args()
     try:
-        print(json.dumps(verify(args.trace, args.source)))
+        print(json.dumps(verify(args.trace, args.source, args.pause_at)))
     except ValueError as exc:
         parser.error(str(exc))

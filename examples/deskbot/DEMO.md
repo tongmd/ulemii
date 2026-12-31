@@ -2,7 +2,29 @@
 
 **Fairhand · fh_64342b396c80ae688322cbca853c6572** · [Setup](README.md) · [Test runner](../../crates/ulemi-server/tests/deskbot.cjs) · [Event log](demo/simulated.jsonl) · [Measurements](demo/results.json)
 
-A reader asks for a 25-minute focus app, starts it on the phone and puts the phone down. At the desk they pause. When they come back, they find the same book in the same place and the timer at **24:57**.
+A reader asks for a 25-minute focus app, starts it and puts the screen away. A knock at the door interrupts the chapter. When they return, the timer should remember their place as well as a bookmark does.
+
+## A real clock on the desk
+
+Two Chromium windows on Windows shared one ESP-Vocat connected over USB. The 390 × 844 touch viewport created the app from **帮我做一个 25 分钟的阅读专注钟** and started it. The desktop window paused it. A fresh browser context reopened the saved app. After disconnecting and pairing again, both windows still showed **24:55**. The device reported **1,494,805 ms** at all three stops.
+
+| Start | Pause from desktop | Reopen | Pair again |
+| --- | --- | --- | --- |
+| ![Running at 25 minutes](demo/usb/02-started.png) | ![Paused at 24:55](demo/usb/04-paused.png) | ![New browser, same time](demo/usb/06-reopened.png) | ![New grant, same time](demo/usb/08-reconnected.png) |
+
+The browser discarded the first HTTP start response in all three runs. The adapter replayed the receipt. In the last two runs a test shim at the host serial boundary also dropped one frame. The board ran its normal diagnostic firmware throughout.
+
+| Trace | Start | Pause | Re-pair | Paused, reopened and paired again | Board starts |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [HTTP response lost](demo/usb/events.jsonl) | [245 ms](demo/usb/result.json) | 479 ms | 11,096 ms | 1,494,805 ms | [1](demo/usb/summary.json) |
+| [Also drop the first USB write](demo/usb/outbound/events.jsonl) | [1,813 ms](demo/usb/outbound/result.json) | 552 ms | 9,115 ms | 1,494,715 ms | [1](demo/usb/outbound/summary.json) |
+| [Also consume the first USB reply](demo/usb/reply/events.jsonl) | [1,507 ms](demo/usb/reply/result.json) | 428 ms | 10,105 ms | 1,493,565 ms | [1](demo/usb/reply/summary.json) |
+
+Times run from the browser action to agreement between both windows, including USB discovery on re-pairing. Each row represents one run. The [second app](demo/usb/other-app.png) saw an occupied device. A request from the old grant returned `revoked`. The new grant resumed and ended the test round. A final USB read confirmed the same board and boot, exactly one additional round, and a ready clock.
+
+The [wire tests](test_transport.py) reproduce both losses against the firmware's C++ decoder and clock. The adapter reads before retrying. A missing write needed a second attempt using the same tag. A missing reply needed only a read. Each case put one start on the wire.
+
+The firmware returned `presented` for the expression and caption. The next hands-on checks are a real phone, a pause from the body, the visible cue and three spoken turns.
 
 ## Browser rehearsal
 
@@ -40,20 +62,20 @@ Recovery took **402 ms** after the simulator came back online. Re-pairing kept r
 
 Run the [test commands](README.md#reproduce-the-tests) to reproduce this session. The trace records relative times, actions, status and a per-recording round number. The sample contains no login details, prompts, pairing codes, bindings, device identifiers or raw serial logs.
 
-## Phone and physical board
+## Versions and installation
 
-**Pending field run.** This table identifies the builds prepared for the desk. Firmware checks and physical observations have separate records.
+The installed diagnostic build passed application readback, NVS comparison and boot identity checks. Five display checks passed. In the longer run, the reminder had already stopped before the scripted tap. The first 14 steps passed, then the three-step reminder sequence passed separately on the same boot.
 
 | Item | Version or evidence |
 | --- | --- |
-| Ulemii | Local web workspace and CLI v0.1.0 on [493320c](https://github.com/tongmd/ulemii/commit/493320c8ad2299dedcf75e4aa1c0a18f9bb124df) plus this PR |
+| Ulemii | Local web workspace and CLI v0.1.0 at [0973ac7](https://github.com/tongmd/ulemii/commit/0973ac75e1c055c9165d18a5981ad06069940449) with the Python adapter in this PR · Windows executable SHA-256 `390fb0f8a01c2e7247eaa8af859397165b86bcf20598d35dd734e332b918ef67` |
 | Head | ESP-Vocat ESP32-S3 N32R16, 360 × 360 round display, 32 MiB Flash, 16 MiB PSRAM, USB Serial/JTAG |
 | Firmware | [DeskBot-Hardware #1](https://github.com/404-NOT-FOUND-ERROR/DeskBot-Hardware/pull/1) · [6a8393f](https://github.com/404-NOT-FOUND-ERROR/DeskBot-Hardware/commit/6a8393ff72dd3a45d5be55086786ff90241d98fc) · ESP-IDF v5.5.5 · [builds and rollback](https://github.com/404-NOT-FOUND-ERROR/DeskBot-Hardware/blob/6a8393ff72dd3a45d5be55086786ff90241d98fc/docs/ulemii-focus.md) |
 | Public build | Offline profile `build-gnqsgm8j` · ELF SHA-256 `3b7f1d8f203ded3162985080a3626d0ef03936e6d18761f708f513c802189ade` |
 | Desk candidate | Diagnostic profile `build-tm1bgy1v` · ELF SHA-256 `e9ffbcefe432f2194e9065063866229695bff6fb2d4e1dfe6adb5a845561f512` · includes local character and audio work · rollback `build-q6srij6r` |
 | Optional town | [DeskBot #1](https://github.com/404-NOT-FOUND-ERROR/DeskBot/pull/1) · [6e8262b](https://github.com/404-NOT-FOUND-ERROR/DeskBot/commit/6e8262b4c2aa2c0026e36c0b274d3fdbe49d5bd3) |
 
-### Record a field run
+### Record a phone run
 
 1. Match flash readback and the running ELF to the candidate. Start the [USB launcher](README.md#phone-and-real-hardware) with a fresh trace. Use an empty workspace for public captures.
 2. On a phone, create a reading timer in Chat and pair it. Keep the credentials and the code off camera. Start from the app while the head is idle. Check for a smile and the caption **一起专注 25 分钟**.
@@ -63,7 +85,8 @@ Run the [test commands](README.md#reproduce-the-tests) to reproduce this session
 
 ```sh
 python -B examples/deskbot/verify_trace.py --source simulated examples/deskbot/demo/simulated.jsonl
+python -B examples/deskbot/verify_trace.py --source usb --pause-at app examples/deskbot/demo/usb/events.jsonl
 python -B examples/deskbot/verify_trace.py --source usb /path/to/trial-01.jsonl
 ```
 
-The checker verifies the recorded source, one start through re-pairing, the cue receipt, a pause observed on readback and matching progress on reopen. A cue receipt means the firmware submitted the expression and caption. The person at the desk confirms what appeared on the display and how the voice sounded.
+The checker verifies the recorded source, one start through re-pairing, the cue receipt and matching progress on reopen. By default it expects the pause to first appear in a device read with no preceding app pause. Use `--pause-at app` for the three USB runs above. The person at the desk confirms the physical action, display and sound.

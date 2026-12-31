@@ -5,8 +5,9 @@ import pathlib
 import tempfile
 import threading
 import unittest
+from unittest.mock import Mock, patch
 
-from body import Unavailable, VirtualBody, SerialBody
+from body import ReplyTimeout, Unavailable, VirtualBody, SerialBody
 from bridge import Adapter, serve, stamp
 
 A, B = "a" * 64, "b" * 64
@@ -354,6 +355,62 @@ class SerialTest(unittest.TestCase):
             dev.read()
         self.assertEqual(dev.problem, "wrong_firmware")
         self.assertFalse(dev.serial.sent)
+
+    def test_delayed_reply_preserves_device_interval(self):
+        dev = self.body()
+        elapsed = [100.0]
+        real_receive = dev._receive
+
+        def receive():
+            elapsed[0] += 0.18
+            return real_receive()
+
+        with (
+            patch("body.time.monotonic", side_effect=lambda: elapsed[0]),
+            patch("body.time.sleep", side_effect=lambda t: elapsed.__setitem__(0, elapsed[0] + t)) as sleep,
+        ):
+            dev._receive = receive
+            dev.read()
+            self.assertAlmostEqual(sleep.call_args.args[0], 0.28)
+            self.assertAlmostEqual(dev.next_send - elapsed[0], 0.28)
+
+    def test_write_timeout_reads_before_one_bounded_retry(self):
+        dev = self.body()
+        start = dev.read()
+        tag = "c" * 16
+        applied = dict(start, result="applied", phase="paused", revision=3, tag=tag)
+        for observed, result, count in (
+            (dict(applied, result="ok"), "applied", 2),
+            (dict(start, revision=4), "stale", 2),
+            (dict(start, round=2), "stale", 2),
+            (start, "applied", 3),
+        ):
+            dev._exchange = Mock(side_effect=[ReplyTimeout(), observed, applied])
+            self.assertEqual(dev.command("pause", start, tag, 25)["result"], result)
+            calls = [c.args[0] for c in dev._exchange.call_args_list]
+            self.assertEqual(len(calls), count)
+            self.assertEqual(calls[1], "focus.read")
+            if count == 3:
+                self.assertEqual(calls[0], calls[2])
+
+    def test_reconciliation_stops_at_changed_boot_or_uncertain_read(self):
+        for case in ("reboot", "target", "busy", "no_reply", "bad_frame", "repeat_timeout"):
+            dev = self.body()
+            row = dev.read()
+            probe = {
+                "reboot": dict(row, boot="another"),
+                "target": dict(row, target="another"),
+                "busy": dict(row, result="busy"),
+                "no_reply": ReplyTimeout(),
+                "repeat_timeout": row,
+                "bad_frame": row,
+            }[case]
+            first = Unavailable() if case == "bad_frame" else ReplyTimeout()
+            dev._exchange = Mock(side_effect=[first, probe, ReplyTimeout()])
+            with self.assertRaises(Unavailable):
+                dev.command("pause", row, "c" * 16, 25)
+            self.assertEqual(dev._exchange.call_count, {"bad_frame": 1, "repeat_timeout": 3}.get(case, 2))
+            self.assertFalse(dev.serial.is_open)
 
     def test_do_not_open_a_swapped_device_even_with_the_same_firmware(self):
         dev = self.body()

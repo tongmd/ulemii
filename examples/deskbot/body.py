@@ -10,6 +10,10 @@ class Unavailable(Exception):
     """No verified current device snapshot."""
 
 
+class ReplyTimeout(Unavailable):
+    """A complete frame was sent but no matching reply arrived."""
+
+
 def _token():
     return secrets.token_hex(16)
 
@@ -226,6 +230,9 @@ class SerialBody:
             ):
                 raise Unavailable()
             self.sequence = row["sequence"]
+            # The board limits replies at the time it consumes the frame.
+            # A delayed read must not use up the quiet period for the next write.
+            self.next_send = time.monotonic() + 0.28
             if operation == "close":
                 if row.get("schema") != frame["schema"] or row.get("state") != "closed":
                     raise Unavailable()
@@ -247,7 +254,7 @@ class SerialBody:
                 raise Unavailable()
             validate_snapshot(row)
             return dict(row, boot=self.boot, target=self.target)
-        raise Unavailable()
+        raise ReplyTimeout()
 
     def read(self):
         try:
@@ -304,7 +311,19 @@ class SerialBody:
         if action == "start":
             op += f":{minutes}"
         try:
-            return self._exchange(op)
+            try:
+                return self._exchange(op)
+            except ReplyTimeout:
+                # Stay on the original lease. A later tap or a changed boot
+                # owns its result. Retry only the same compare-and-set once.
+                current = self._exchange("focus.read")
+                if current["result"] != "ok" or any(current[k] != snapshot[k] for k in ("target", "boot")):
+                    raise Unavailable()
+                if current["tag"] == tag and current["revision"] != snapshot["revision"]:
+                    return dict(current, result="applied")
+                if any(current[k] != snapshot[k] for k in ("round", "revision", "phase")):
+                    return dict(current, result="stale")
+                return self._exchange(op)
         except (OSError, ValueError, Unavailable) as exc:
             self.close()
             raise Unavailable() from exc

@@ -73,6 +73,52 @@ class Demo(unittest.TestCase):
                 with self.assertRaises(ValueError, msg=mutation):
                     verify(copy, "simulated")
 
+    def test_usb_desktop_run_preserves_progress_and_distinguishes_pause_source(self):
+        path = pathlib.Path(__file__).with_name("demo") / "usb" / "events.jsonl"
+        check = verify(path, "usb", "app")
+        self.assertEqual(check["pause_at"], "app")
+        self.assertEqual(check["starts_through_repair"], 1)
+        for source, side in (("usb", "body"), ("simulated", "app"), ("usb", "other")):
+            with self.assertRaises(ValueError):
+                verify(path, source, side)
+        with self.assertRaises(ValueError):
+            verify(path.parent.parent / "simulated.jsonl", "simulated", "app")
+        for fault in ("", "outbound", "reply"):
+            with self.subTest(fault=fault):
+                self.check_usb_case(path.parent / fault / path.name, fault)
+
+    def check_usb_case(self, path, fault):
+        check = verify(path, "usb", "app")
+        with self.assertRaises(ValueError):
+            verify(path, "usb")
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        report = json.loads(path.with_name("summary.json").read_text())
+        result = json.loads(path.with_name("result.json").read_text())
+        self.assertEqual((report["source"], report["pause"], result["mode"]), ("usb", "app", "app pause"))
+        for key in ("board_match", "boot_and_round_match", "same_boot", "expected_firmware"):
+            self.assertIs(report[key], True)
+        self.assertEqual((report["starts"], report["replayed"], result["attempts"]), (1, 1, 2))
+        self.assertEqual((result["cue"], report["cue_receipt"]), ("presented", "presented"))
+        if fault:
+            wire = report["fault"]
+            self.assertEqual(wire["dropped"], fault)
+            self.assertTrue(wire["matched"] and wire["consistent"] and wire["reads_after_start"])
+            self.assertEqual((wire["attempted"], wire["emitted"]), (2 if fault == "outbound" else 1, 1))
+        else:
+            self.assertNotIn("fault", report)
+        self.assertEqual(check["paused_and_reopened_ms"], report["paused_and_reopened_ms"])
+        seconds = (check["paused_and_reopened_ms"] + 999) // 1000
+        self.assertEqual(result["restored"], f"{seconds // 60:02d}:{seconds % 60:02d}")
+        paired = [r for r in rows if r["result"] == "paired"]
+        self.assertEqual(paired[-1]["remaining_ms"], check["paused_and_reopened_ms"])
+        self.assertEqual(result["oldGrant"], "revoked")
+        self.assertEqual(sum(r["action"] == "start" and r["result"] == "replayed" for r in rows), 1)
+        self.assertTrue(any(r["action"] == "pause" and r["result"] == "revoked" for r in rows))
+        self.assertTrue(any(r["state"] == "occupied" for r in rows))
+        self.assertEqual(
+            (rows[-1]["action"], rows[-1]["phase"], report["final"]), ("cancel", "ready", "ready")
+        )
+
     def test_only_private_addresses(self):
         for ip in ("127.0.0.1", "10.9.0.4", "172.20.10.7", "192.168.1.20"):
             self.assertEqual(private_host(ip), ip)

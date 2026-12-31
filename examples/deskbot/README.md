@@ -10,7 +10,7 @@ Ask Ulemii to make a focus timer on your phone. Start it, then put the phone awa
 <img src="demo/06-restored.png" width="29%" alt="The reopened mobile workspace shows the same remaining time">
 </p>
 
-*Mobile web rehearsal with a simulated body. See the [evidence record](DEMO.md) for the hardware status.*
+*Mobile web rehearsal with a simulated body. [Three real USB runs](DEMO.md#a-real-clock-on-the-desk) show what happens when a start request or its reply goes missing.*
 
 ## Try it on one computer
 
@@ -62,6 +62,10 @@ python -B examples/deskbot/bridge.py --ulemi target/release/ulemi --host "$PC_WI
 5. Create the timer in Chat and pair. A USB identity beacon can take about ten seconds. Start from the app, observe the smile and caption, then pause on the round timer page or say **暂停番茄钟**. Close and reopen the same app. Compare the paused value. Disconnect, pair again with the new code, and resume. The desk timer also accepts a voice start such as **帮我设一个两分钟的番茄钟**.
 6. Keep using the same two database files and board on subsequent launches. Use a fresh database path for a different board or for the simulator. If an app was removed while the adapter was stopped, type `disconnect` in the adapter terminal. A lost cable preserves the running board's timer. A power cycle starts a new boot with an idle timer.
 
+### USB from one computer
+
+Use `--host 127.0.0.1` with the real port, ELF digest and an isolated database. Open the local workspace in two windows. Start in one, pause in the other and reopen the app from the gallery. Pairing again waits for a fresh identity beacon. On our ESP-Vocat this took 9–11 seconds. Leave the window open while it connects.
+
 ## How it works
 
 ```mermaid
@@ -79,7 +83,8 @@ flowchart LR
 - [Rust](../../crates/ulemi-server/src/api/deskbot.rs) creates a versioned AppSpec via the ordinary app job and gallery. It matches the complete spec before mounting [workspace controls](../../web/deskbot.js). A generated iframe gets neither the hardware API nor a pairing key. Editing the template into a different app releases its grant when the adapter is running.
 - `POST /api/apps/{id}/deskbot` checks the current app version. `open` and `read` return a snapshot. `pair` requires an operation ID and code, `disconnect` an operation ID and binding. `start`, `pause`, `resume` and `cancel` require both plus a fresh state stamp. The server derives the owner and duration. Only the host calls the adapter, using a fixed loopback URL with redirects and proxies disabled.
 - [The adapter](bridge.py) grants one app at a time, remembers a pinned device digest, rotates codes after five minutes or five failed attempts, and stores the latest 512 operation receipts. Reads expose opaque bindings and state stamps only to the paired app. An active round stays with its owner across disconnect. Finish or cancel it before switching apps.
-- [The USB client](body.py) checks the board, approved ELF, boot, nonce, session and sequence. The board checks round and revision under the display lock. Lost acknowledgements trigger a state read. A repeated start reuses its receipt. Polling is 420 ms while visible, with a 300 ms snapshot cache and at least 280 ms between USB requests. Only the native clock advances the round. The app interpolates the display between snapshots. Returning from a hidden tab or the gallery clears old confirmations and reads the device again.
+- [The USB client](body.py) checks the board, approved ELF, boot, nonce, session and sequence. The board checks round and revision under the display lock. After a complete write times out, the adapter reads on the same lease. A matching tag confirms execution. If the clock still has the original round, revision and phase, the adapter retries the same command once. A newer local action takes precedence.
+- Only the native clock advances the round. The app interpolates the display between snapshots. Polling runs every 420 ms while visible. The adapter caches snapshots for 300 ms and waits at least 280 ms after a USB reply before sending another request. Returning from a hidden tab or the gallery clears old confirmations and reads the device again.
 - [Huishui](town.py) is opt-in. Start the [town service](https://github.com/404-NOT-FOUND-ERROR/DeskBot/blob/6e8262b4c2aa2c0026e36c0b274d3fdbe49d5bd3/contracts/huishui-local.v1.md) with a separate random 32-byte `ULEMI_TOWN_KEY` in lowercase hex, enable the town's tool-sharing preference, and supply the same variable and `--town 43723` to the real adapter. The background worker reads the name, place and activity. It sends a round digest and minutes after observing natural completion. Disconnect clears pending deliveries. Up to eight undelivered completions are held in memory. Simulation always uses isolated test data.
 
 For separate processes, set the same random 32-byte lowercase hex `ULEMI_DESKBOT_KEY` and optional `ULEMI_DESKBOT_PORT` (default 19621) on both. Launch the bridge without `--ulemi`, then start `ulemi serve` in the same account. Set `ULEMI_TOKEN` for a non-loopback workspace. The one-command launcher manages these credentials for you.
@@ -94,6 +99,7 @@ cargo build --locked --release --bin ulemi
 export ULEMI_BIN="$PWD/target/release/ulemi"
 python -B -m unittest discover -s examples/deskbot -v
 python -B examples/deskbot/verify_trace.py --source simulated examples/deskbot/demo/simulated.jsonl
+python -B examples/deskbot/verify_trace.py --source usb --pause-at app examples/deskbot/demo/usb/events.jsonl
 npm install --prefix "$HOME/.ulemi/browser" playwright@1.59.1
 export NODE_PATH="$HOME/.ulemi/browser/node_modules"
 node "$NODE_PATH/playwright/cli.js" install chromium --only-shell
