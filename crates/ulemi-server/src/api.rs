@@ -20,6 +20,7 @@ mod chatgpt;
 mod connections;
 mod desk;
 mod desk_tools;
+mod deskbot;
 mod diary;
 mod edge;
 mod evolve;
@@ -76,6 +77,7 @@ type InteractionSlot = Mutex<Option<String>>;
 
 #[derive(Clone)]
 pub struct State {
+    deskbot: Option<Arc<deskbot::Bridge>>,
     publisher: Option<Arc<publisher::Publisher>>,
     pub store: Store,
     model: Arc<Model>,
@@ -132,6 +134,7 @@ impl State {
         let providers = Arc::new(provider::Providers::new());
         Self {
             store,
+            deskbot: None,
             model: providers.live.load_full(),
             providers,
             chatgpt: Arc::default(),
@@ -237,7 +240,9 @@ pub fn router(state: State) -> Router {
         )
         .route(
             "/",
-            get(|| async { Html(include_str!("../../../web/index.html")) }),
+            get(|Extract(state): Extract<State>| async move {
+                Html(deskbot::shell(state.deskbot.is_some()))
+            }),
         )
         .route(
             "/live-ui.js",
@@ -416,6 +421,25 @@ pub fn router(state: State) -> Router {
             axum::routing::put(connections::select),
         )
         .route("/api/apps", get(gallery).post(create))
+        .route("/api/apps/{id}/deskbot", post(deskbot::control))
+        .route(
+            "/deskbot.js",
+            get(|| async {
+                asset(
+                    "text/javascript; charset=utf-8",
+                    include_bytes!("../../../web/deskbot.js"),
+                )
+            }),
+        )
+        .route(
+            "/deskbot.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_bytes!("../../../web/deskbot.css"),
+                )
+            }),
+        )
         .route("/api/apps/{id}", get(open).delete(remove))
         .route("/api/apps/{id}/revise", post(revise))
         .route("/api/apps/{id}/layout/{flag}", axum::routing::put(app_flag))
@@ -713,6 +737,11 @@ async fn open(Extract(state): Extract<State>, Path(id): Path<String>) -> Api<Res
         .cloned()
         .ok_or_else(Fault::missing)?;
     let mut app = json!({"id":id,"spec":stored["spec"],"version":stored["version"],"updated":stored["updated"]});
+    if state.deskbot.is_some()
+        && let Some(minutes) = deskbot::duration(&app["spec"])
+    {
+        app["deskbot"] = json!({"minutes":minutes});
+    }
     if let Some(template) = snapshot.get(Table::Preferences, &flag_key(&id, "template")) {
         app["template"] = template.clone();
     }
@@ -732,11 +761,17 @@ async fn open(Extract(state): Extract<State>, Path(id): Path<String>) -> Api<Res
     Ok(([(header::ETAG, etag)], Json(app)).into_response())
 }
 async fn remove(Extract(state): Extract<State>, Path(id): Path<String>) -> Api<StatusCode> {
+    let had_body = state.deskbot.is_some()
+        && table_item(&state.store, Table::Apps, &id)
+            .is_ok_and(|row| deskbot::duration(&row["spec"]).is_some());
     let change = Mutation {
         guards: vec![Guard::Present(Table::Apps, account_key(&id))],
         ..Mutation::default()
     };
     gallery::remove(&state.store, &id, change).await?;
+    if had_body {
+        deskbot::release_if_detached(&state, &id).await;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -946,6 +981,12 @@ async fn generate(
         return Ok((AppSpec::parse(value).map_err(Fault::bad)?, Value::Null));
     }
     let old = task.old.as_ref().map(app_spec).transpose()?;
+    if old.is_none() && state.deskbot.is_some() && deskbot::intent(&task.input.prompt) {
+        return Ok((
+            deskbot::build(&task.input.prompt, task.input.locale.as_deref())?,
+            Value::Null,
+        ));
+    }
     if let (Some(old), Some(patch)) = (&old, &task.input.patch) {
         return Ok((old.revised(patch.clone()).map_err(Fault::bad)?, Value::Null));
     }
@@ -1117,6 +1158,15 @@ async fn execute(state: State, task: Generation, stream: broadcast::Sender<Value
         }
         Err(error) => Some(error),
     };
+    if failure.is_none()
+        && state.deskbot.is_some()
+        && task
+            .old
+            .as_ref()
+            .is_some_and(|v| deskbot::duration(&v["spec"]).is_some())
+    {
+        deskbot::release_if_detached(&state, &task.id).await;
+    }
     if let Some(error) = failure {
         job["status"] = json!("failed");
         job["error"] = json!(error.1);

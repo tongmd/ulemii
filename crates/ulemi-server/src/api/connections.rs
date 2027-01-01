@@ -647,6 +647,8 @@ mod tests {
                     "api::connections::tests::drive_presentations_are_oauth_only",
                 ])
                 .env_clear()
+                .env("TMP", dir.path())
+                .env("TEMP", dir.path())
                 .env("HOME", dir.path())
                 .env("PATH", dir.path())
                 .env("ULEMI_DRIVE_FIXTURE", "1")

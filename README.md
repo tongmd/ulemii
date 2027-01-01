@@ -59,6 +59,7 @@ The [system prompt](crates/ulemi-server/src/api/prompts.rs) puts your interests 
 | [Permissions](crates/ulemi-server/src/api/grants.rs) | Review proposed changes, remember a permission within its scope and revoke it later. |
 | [Tasks](crates/ulemi-server/src/api/schedules.rs) | Set a schedule for Paper watch. It sends your keywords to Crossref and tracks results it has seen. |
 | [Mobile](apps/mobile/) | Dictate a request, unlock a saved session with biometrics or review a message draft on your phone. |
+| [DeskBot](examples/deskbot/) | Make a reading timer from a prompt. Start on your phone, pause at your desk, then pick up the same round on your laptop. |
 
 ## Supported models
 
@@ -153,6 +154,8 @@ Open the app, toggle the bag, then ask for a change in the same app.
 它不仅帮你省钱比价，还会围绕邮件跟进、生意经营（报价毛利底线、账期与货源核对）、日程衔接与日常消费为你建模，主动替你惦记关键细节。
 
 [登录工作台](https://app.ulemii.com/)目前仅限已有账号和获准注册的用户。安卓用户安装 [Android APK](apps/mobile/android/) 后无需额外下载模型权重，即可直接点选「本机直接运行（连 GPT / AGY）」，在手机本机离线运行 APK 内置的 `Gemma 4 E2B` 端侧多模态大模型、Ulemii 与 `multiDrive` 虚拟屏引擎：原生支持 16 kHz 语音与音频文件直通输入（直接理解原声内容与语气）、打字实时预测输入并预热回答、毫秒级高情商回应日常对话、遇到生硬拒绝自动转化为高情商可行方案，所有即时生成应用默认走 Ultra-Fast Tier 极速通道；任选登录 ChatGPT 或 Antigravity（AGY）账号即可免电脑驱动全部功能，两个账号也可随时一键切换。也可以按[本地安装](#installation)的命令启动，打开[工作台](http://127.0.0.1:19620/)，点 **＋ → 应用中心 → 出行清单**。勾选 **护照**，点 **保存未装箱物品**，就能得到一条列有充电器和旅行手账的笔记。此操作无需模型密钥。对话和生成应用可在工作台「连接」中直接授权 ChatGPT 或 Antigravity 账号，或[配置模型密钥](#connect-a-model)。
+
+[和桌上的 Ulemii 一起专注](examples/deskbot/README.md#在桌边试一次) · 在手机里说「帮我做一个 25 分钟的阅读专注钟」。把书翻到一半，伸手在圆屏上按暂停。下次打开应用，还是刚才那一秒。
 
 ## Development
 

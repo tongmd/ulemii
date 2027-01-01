@@ -158,7 +158,8 @@ pub(super) struct MemoryFile {
 }
 
 fn private_directory(dir: &FilePath) -> io::Result<()> {
-    let mut builder = fs::DirBuilder::new();
+    let mut options = fs::DirBuilder::new();
+    let builder = &mut options;
     #[cfg(unix)]
     builder.mode(0o700);
     match builder.create(dir) {

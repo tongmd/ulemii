@@ -1,0 +1,15 @@
+{
+  "ms": {
+    "start": 245,
+    "pauseInApp": 479,
+    "rejoin": 11096,
+    "resume": 412,
+    "cancel": 385
+  },
+  "client": "Chromium mobile viewport and desktop",
+  "mode": "app pause",
+  "restored": "24:55",
+  "oldGrant": "revoked",
+  "attempts": 2,
+  "cue": "presented"
+}

@@ -1,0 +1,24 @@
+{
+  "board_match": true,
+  "boot_and_round_match": true,
+  "same_owner_or_released": true,
+  "same_boot": true,
+  "expected_firmware": true,
+  "source": "usb",
+  "body": "ESP-Vocat",
+  "client": "Chromium touch viewport on Windows",
+  "starts": 1,
+  "replayed": 1,
+  "pause": "app",
+  "paused_and_reopened_ms": 1493565,
+  "cue_receipt": "presented",
+  "final": "ready",
+  "fault": {
+    "dropped": "reply",
+    "matched": true,
+    "attempted": 1,
+    "emitted": 1,
+    "consistent": true,
+    "reads_after_start": 14
+  }
+}

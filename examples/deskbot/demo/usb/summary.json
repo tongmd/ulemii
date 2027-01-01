@@ -1,0 +1,16 @@
+{
+  "board_match": true,
+  "boot_and_round_match": true,
+  "same_owner_or_released": true,
+  "same_boot": true,
+  "expected_firmware": true,
+  "source": "usb",
+  "body": "ESP-Vocat",
+  "client": "Chromium touch viewport on Windows",
+  "starts": 1,
+  "replayed": 1,
+  "pause": "app",
+  "paused_and_reopened_ms": 1494805,
+  "cue_receipt": "presented",
+  "final": "ready"
+}

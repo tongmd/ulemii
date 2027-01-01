@@ -539,6 +539,7 @@ mod tests {
                         "api::provider::tests::hosted_guest_requests_are_bounded_across_restarts",
                     ])
                     .env_clear()
+                    .envs(std::env::var_os("SystemRoot").map(|dir| ("SystemRoot", dir)))
                     .current_dir(dir.path())
                     .env("ULEMI_QUOTA_FIXTURE", phase)
                     .env("OPENAI_BASE_URL", &url)

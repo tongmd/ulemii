@@ -1,0 +1,29 @@
+{
+  "mode": "simulated",
+  "sync_ms": {
+    "phoneStart": 281,
+    "bodyPause": 406,
+    "desktopResume": 76,
+    "restore": 402,
+    "rePair": 223,
+    "finish": 369,
+    "bodyStart": 412,
+    "phonePause": 169,
+    "cancel": 206
+  },
+  "checks": [
+    "authorized mobile and desktop",
+    "wrong code",
+    "create and pair",
+    "pause and reopen",
+    "cached gallery reopen",
+    "tab visibility",
+    "focused answer",
+    "app isolation",
+    "lost HTTP acknowledgement",
+    "disconnect and pair again",
+    "race",
+    "retire on delete",
+    "redacted timeline"
+  ]
+}

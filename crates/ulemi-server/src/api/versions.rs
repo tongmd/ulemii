@@ -133,7 +133,7 @@ pub(super) async fn rollback(
     let target = body.version;
     let receipt_key = format!("rollback/{ACCOUNT}/{id}/{}", body.request_id);
     let receipt = json!({"version":version,"restored_from":target});
-    let previous = {
+    let (previous, had_body) = {
         let snapshot = state.store.snapshot();
         let app = current(&snapshot, &id)?;
         if let Some(existing) = snapshot.get(Table::Idempotency, &receipt_key) {
@@ -149,7 +149,10 @@ pub(super) async fn rollback(
         if target == 0 || target >= body.expected_version {
             return Err(Fault::bad("Choose an earlier app version"));
         }
-        app_spec(at(&snapshot, &id, target)?)?
+        (
+            app_spec(at(&snapshot, &id, target)?)?,
+            state.deskbot.is_some() && deskbot::duration(&app["spec"]).is_some(),
+        )
     };
     let _permit = state.builds.try_acquire().map_err(|_| Error::Overloaded)?;
     let validation = validate(&previous).await?;
@@ -180,6 +183,9 @@ pub(super) async fn rollback(
     let result = state.store.write(mutation).await?;
     if result.as_ref() != Some(&receipt) {
         return Err(Error::Conflict.into());
+    }
+    if had_body {
+        deskbot::release_if_detached(&state, &id).await;
     }
     read(Extract(state.clone()), Path((id, version))).await
 }
