@@ -58,6 +58,7 @@ Recovery took **402 ms** after the simulator came back online. Re-pairing kept r
 | Two apps | One pairing won. The other received no timer state. Repeated pairing and adapter restarts kept the previous app’s completed duration private. |
 | Retry and disconnect | Tests lost replies at the HTTP and device boundaries, restarted the adapter, disconnected while offline, changed boots, replaced the board and expired the USB lease. |
 | Native clock | The C++ host fixture runs the firmware Studio decoder and countdown. A simulated tap, fresh USB lease, re-pair and resume preserved the paused milliseconds. |
+| Mobile web environment | A second Chromium run uses a plain HTTP test origin for the touch viewport and localhost for desktop. It checks that the browser reports a non-secure context on the phone side, then repeats the full handoff with the simulator. |
 | Daily life | An opt-in test town received natural completions once, including a quick restart. A disconnect cleared the pending share. |
 
 Run the [test commands](README.md#reproduce-the-tests) to reproduce this session. The trace records relative times, actions, status and a per-recording round number. The sample contains no login details, prompts, pairing codes, bindings, device identifiers or raw serial logs.
@@ -70,9 +71,9 @@ The installed diagnostic build passed application readback, NVS comparison and b
 | --- | --- |
 | Ulemii | Local web workspace and CLI v0.1.0 at [0973ac7](https://github.com/tongmd/ulemii/commit/0973ac75e1c055c9165d18a5981ad06069940449) with the Python adapter in this PR · Windows executable SHA-256 `390fb0f8a01c2e7247eaa8af859397165b86bcf20598d35dd734e332b918ef67` |
 | Head | ESP-Vocat ESP32-S3 N32R16, 360 × 360 round display, 32 MiB Flash, 16 MiB PSRAM, USB Serial/JTAG |
-| Firmware | [DeskBot-Hardware #1](https://github.com/404-NOT-FOUND-ERROR/DeskBot-Hardware/pull/1) · [6a8393f](https://github.com/404-NOT-FOUND-ERROR/DeskBot-Hardware/commit/6a8393ff72dd3a45d5be55086786ff90241d98fc) · ESP-IDF v5.5.5 · [builds and rollback](https://github.com/404-NOT-FOUND-ERROR/DeskBot-Hardware/blob/6a8393ff72dd3a45d5be55086786ff90241d98fc/docs/ulemii-focus.md) |
-| Public build | Offline profile `build-gnqsgm8j` · ELF SHA-256 `3b7f1d8f203ded3162985080a3626d0ef03936e6d18761f708f513c802189ade` |
-| Desk candidate | Diagnostic profile `build-tm1bgy1v` · ELF SHA-256 `e9ffbcefe432f2194e9065063866229695bff6fb2d4e1dfe6adb5a845561f512` · includes local character and audio work · rollback `build-q6srij6r` |
+| Firmware | [DeskBot-Hardware #1](https://github.com/404-NOT-FOUND-ERROR/DeskBot-Hardware/pull/1) · ESP-IDF v5.5.5 · [builds, USB results and rollback](https://github.com/404-NOT-FOUND-ERROR/DeskBot-Hardware/blob/fa6f7ed34a34fa8dca1354bb29b865e32a8255ce/docs/ulemii-focus.md) |
+| Public build | [1db5666](https://github.com/404-NOT-FOUND-ERROR/DeskBot-Hardware/commit/1db5666ff2e148d5e70f7cf0b84620a252fec824) · Offline profile `build-5lx12qp2` · ELF SHA-256 `fba4f3c382f79984e19c37328a916f33929a7c65e33c59aaaa52a4e39ab69f1a` |
+| Installed on the desk | Diagnostic profile `build-tm1bgy1v` · ELF SHA-256 `e9ffbcefe432f2194e9065063866229695bff6fb2d4e1dfe6adb5a845561f512` · [focus implementation](https://github.com/404-NOT-FOUND-ERROR/DeskBot-Hardware/commit/6a8393ff72dd3a45d5be55086786ff90241d98fc) plus local character and audio work · rollback `build-q6srij6r` |
 | Optional town | [DeskBot #1](https://github.com/404-NOT-FOUND-ERROR/DeskBot/pull/1) · [6e8262b](https://github.com/404-NOT-FOUND-ERROR/DeskBot/commit/6e8262b4c2aa2c0026e36c0b274d3fdbe49d5bd3) |
 
 ### Record a phone run

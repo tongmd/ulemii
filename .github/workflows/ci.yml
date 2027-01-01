@@ -23,5 +23,6 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/focus/node_modules"
           node "$NODE_PATH/playwright/cli.js" install chromium --with-deps --only-shell
           node crates/ulemi-server/tests/deskbot.cjs
+          node crates/ulemi-server/tests/deskbot.cjs --phone-http
         env:
           ULEMI_BIN: ${{ github.workspace }}/target/release/ulemi

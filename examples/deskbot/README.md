@@ -40,7 +40,7 @@ python -B examples/deskbot/bridge.py --simulate --ulemi target/release/ulemi.exe
 
 Use the mobile **browser** and desktop browser with the same local Ulemii server. The adapter runs on the USB host. This integration targets the single-owner CLI. The hosted service and standalone native mobile databases stay separate.
 
-1. Prepare the [DeskBot-Hardware change](https://github.com/404-NOT-FOUND-ERROR/DeskBot-Hardware/tree/6a8393ff72dd3a45d5be55086786ff90241d98fc). Use an ESP-Vocat ESP32-S3 N32R16, 360 × 360 round display, 32 MiB Flash and 16 MiB PSRAM. Build and install your device's **diagnostic** profile following the [firmware guide](https://github.com/404-NOT-FOUND-ERROR/DeskBot-Hardware/blob/6a8393ff72dd3a45d5be55086786ff90241d98fc/docs/ulemii-focus.md). Keep its full application ELF SHA-256 from the verified build report. The offline CI image uses a loopback profile.
+1. Prepare the [DeskBot-Hardware change](https://github.com/404-NOT-FOUND-ERROR/DeskBot-Hardware/tree/fa6f7ed34a34fa8dca1354bb29b865e32a8255ce). Use an ESP-Vocat ESP32-S3 N32R16, 360 × 360 round display, 32 MiB Flash and 16 MiB PSRAM. Build and install your device's **diagnostic** profile following the [firmware guide](https://github.com/404-NOT-FOUND-ERROR/DeskBot-Hardware/blob/fa6f7ed34a34fa8dca1354bb29b865e32a8255ce/docs/ulemii-focus.md). Keep its full application ELF SHA-256 from the verified build report. The offline CI image uses a loopback profile.
 2. Connect the head by USB. Close the serial monitor and return to the home face. Use `python -m pip install pyserial==3.5` in your local Python environment. Connect the phone and PC to a trusted private Wi-Fi network that lets clients reach one another. The face uses its usual Wi-Fi for Xiaozhi voice. Tap control works locally.
 3. In the commands below substitute your actual **PC Wi-Fi IPv4 address**, **port** and **64-character lowercase ELF digest**. Choose a fresh trace filename for each run. The trace is optional.
 
@@ -104,7 +104,10 @@ npm install --prefix "$HOME/.ulemi/browser" playwright@1.59.1
 export NODE_PATH="$HOME/.ulemi/browser/node_modules"
 node "$NODE_PATH/playwright/cli.js" install chromium --only-shell
 DESKBOT_EVIDENCE="$HOME/.local/share/ulemii-focus/replay" node crates/ulemi-server/tests/deskbot.cjs
+node crates/ulemi-server/tests/deskbot.cjs --phone-http
 ```
+
+The second run opens the touch viewport on a plain HTTP test origin. Playwright routes it to the same loopback server. This checks that app creation, pairing and recovery work with the browser APIs available over a private Wi-Fi connection. The desktop window stays on localhost. A phone on an actual network is the final field check.
 
 Optional cross-repository tests use the two linked checkouts, a C++17 compiler and Node 24. With the repositories side by side, run these from Ulemii.
 

@@ -38,6 +38,10 @@ async function main() {
   let p = await port();
   while (String(p) === env.ULEMI_DESKBOT_PORT) p = await port();
   const base = 'http://127.0.0.1:' + p;
+  // An HTTP phone workspace on the LAN lacks localhost-only secure APIs.
+  // Map the reserved name to the test service in Playwright. Only loopback listens.
+  const phoneHTTP = process.argv.includes('--phone-http');
+  const phoneBase = phoneHTTP ? 'http://ulemii.test:' + p : base;
   const child = (command, args) => {
     const c = spawn(command,args,{cwd:root,env,windowsHide:true});
     children.push(c);
@@ -60,16 +64,32 @@ async function main() {
     ['serve','--port',String(p),'--db',path.join(dir,'test.redb')]);
   const sent = cmd => body.stdin.write(cmd+'\n');
   const errors = [];
+  const closing = new WeakSet();
   let browser, mobile, pc;
   const results = {mode:'simulated',sync_ms:{}};
   async function open(mobile) {
-    const context = await browser.newContext({httpCredentials:{username:'test',password:env.ULEMI_TOKEN}, ...mobile
+    const origin = mobile ? phoneBase : base;
+    const context = await browser.newContext({httpCredentials:{username:'ulemii',password:env.ULEMI_TOKEN}, ...mobile
       ? {viewport:{width:390,height:844},locale:'zh-CN',isMobile:true,hasTouch:true}
       : {viewport:{width:1366,height:860},locale:'en-US',timezoneId:'America/New_York'}});
     const page = await context.newPage();
     page.setDefaultTimeout(9000);
     page.on('pageerror', e => errors.push(e.message));
-    await page.route('**/*', r => r.request().url().startsWith(base+'/') ? r.continue() : r.abort());
+    await page.route('**/*', async route => {
+      const url=route.request().url();
+      if (!url.startsWith(origin+'/')) return route.abort();
+      if (origin === base) return route.continue();
+      try {
+        const response = await route.fetch({url:base+url.slice(origin.length),maxRedirects:0});
+        await route.fulfill({response});
+      } catch {
+        // Closing a tab cancels any request still reading an event stream.
+        if (!closing.has(page)) {
+          errors.push('Phone workspace request interrupted');
+          await route.abort('failed').catch(()=>{});
+        }
+      }
+    });
     return page;
   }
   async function capture(page, name) {
@@ -103,7 +123,9 @@ async function main() {
     assert.equal((await fetch(base+'/api/apps')).status,401);
     browser = await chromium.launch({headless:true,executablePath:process.env.BROWSER_BIN || undefined});
     mobile = await open(true);
-    await mobile.goto(base);
+    const front=await mobile.goto(phoneBase);
+    assert.equal(front.status(),200);
+    assert.equal(await mobile.evaluate(()=>window.isSecureContext),!phoneHTTP);
     await mobile.locator('#goal').fill('帮我做一个 25 分钟的阅读专注钟');
     await capture(mobile,'00-prompt');
     await mobile.locator('#create').tap();
@@ -112,6 +134,7 @@ async function main() {
     assert(url.includes('#app/'));
     const id = url.split('#app/').pop();
     const resource = base+'/api/apps/'+id;
+    const phoneControl = phoneBase+'/api/apps/'+id+'/deskbot';
     const saved = await (await call(resource)).json();
     assert.equal(saved.deskbot.minutes,25);
     assert(!JSON.stringify(saved).includes(env.ULEMI_DESKBOT_KEY));
@@ -128,7 +151,7 @@ async function main() {
     await mobile.getByText('配对码有误',{exact:false}).waitFor();
     await pair(mobile);
     pc = await open(false);
-    await pc.goto(url);
+    await pc.goto(base+'/#app/'+id);
     await state(pc,'connected');
     assert.equal(await pc.locator('.df-link-button').innerText(),'Disconnect');
     const first = await read();
@@ -147,17 +170,18 @@ async function main() {
     // Lose the first HTTP reply after the server has acknowledged the start.
     // The UI must retry the same request, even if both views already updated.
     const attempted=[];
-    await mobile.route(resource+'/deskbot',async route=>{
+    await mobile.route(phoneControl,async route=>{
       const q=route.request().postDataJSON();
       if (q.action==='start') {
         attempted.push(q.op_id);
         if (attempted.length===1) {
-          const applied=await route.fetch();
+          // Playwright's Node HTTP client uses the real local address.
+          const applied=await route.fetch({url:resource+'/deskbot'});
           assert.equal((await applied.json()).result,'applied');
           return route.abort('failed');
         }
       }
-      return route.continue();
+      return route.fallback();
     });
     await both('running','phoneStart',()=>mobile.locator('[data-action=start]').tap());
     assert.equal(attempted.length,2);
@@ -180,9 +204,10 @@ async function main() {
     assert.equal(reply.intent,'answered');
     assert.match(reply.answer,/已经暂停/);
     assert(!JSON.stringify(reply).includes(first.binding));
+    closing.add(mobile);
     await mobile.context().close();
     mobile = await open(true);
-    await mobile.goto(base+'/#apps');
+    await mobile.goto(phoneBase+'/#apps');
     await capture(mobile,'05-gallery');
     await mobile.getByText(saved.spec.title,{exact:true}).filter({visible:true}).first().click();
     await phase(mobile,'paused');
@@ -193,17 +218,17 @@ async function main() {
     await mobile.locator('.df-link-button').tap();
     await mobile.locator('.df-actions:visible .df-primary').filter({hasText:'确定'}).waitFor();
     await mobile.locator('#minimize').tap();
-    await mobile.waitForURL(base+'/#apps');
+    await mobile.waitForURL(phoneBase+'/#apps');
     await mobile.evaluate(()=>window.activeRoutePromise());
     let allowReply;
     const held = new Promise(resolve=>{ allowReply = resolve; });
-    await mobile.route(resource+'/deskbot', async route=>{
+    await mobile.route(phoneControl, async route=>{
       if(route.request().postDataJSON().action === 'open') await held;
-      return route.continue();
+      return route.fallback();
     });
     try {
       await Promise.all([
-        mobile.waitForRequest(req=>req.url()===resource+'/deskbot'
+        mobile.waitForRequest(req=>req.url()===phoneControl
           && req.postDataJSON().action==='open',{timeout:9000}),
         mobile.locator('#cards .tile[data-id="'+id+'"]').tap(),
       ]);
@@ -213,7 +238,7 @@ async function main() {
       allowReply();
     }
     await phase(mobile,'paused');
-    await mobile.unroute(resource+'/deskbot');
+    await mobile.unroute(phoneControl);
     assert.equal(await mobile.locator('.df-time').innerText(),remaining);
     assert.equal(await mobile.locator('[data-action=resume]').isVisible(),true);
     // Simulate the document lifecycle when a phone locks mid-confirmation.
@@ -292,16 +317,18 @@ async function main() {
     results.checks = ['authorized mobile and desktop','wrong code','create and pair','pause and reopen',
       'cached gallery reopen','tab visibility','focused answer','app isolation','lost HTTP acknowledgement','disconnect and pair again','race',
       'retire on delete','redacted timeline'];
+    if (phoneHTTP) results.checks.push('plain HTTP mobile origin');
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify(results));
     if(out) await fs.writeFile(path.join(out,'results.json'),JSON.stringify(results,null,2)+'\n');
   } catch (e) {
     if (mobile && !mobile.isClosed()) {
-      await capture(mobile,'failure');
-      console.error('Visible:', (await mobile.locator('body').innerText()).slice(-500),errors);
+      await capture(mobile,'failure').catch(()=>{});
+      console.error('Visible:', (await mobile.locator('body').innerText({timeout:900}).catch(()=>'')).slice(-500),errors);
     }
     throw e;
   } finally {
+    if (mobile) closing.add(mobile);
     await browser?.close();
     for (const c of children) {
       if(c.exitCode === null && !c.signalCode) {
