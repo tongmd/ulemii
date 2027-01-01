@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 native=npm/bin/ulemii-native
 lipo -create "$1" "$2" -output "$native"
-lipo -verify_arch arm64 x86_64 "$native"
+lipo "$native" -verify_arch arm64 x86_64
 chmod 755 "$native"
 codesign --force --sign - "$native"
 codesign --verify --all-architectures "$native"
