@@ -1,0 +1,14 @@
+{
+  "name": "ulemii",
+  "version": "0.1.0",
+  "description": "Ulemii local workspace for macOS, with native Apple Silicon and Intel support",
+  "license": "SEE LICENSE IN LICENSE",
+  "repository": {"type":"git","url":"git+https://github.com/tongmd/ulemii.git","directory":"npm"},
+  "homepage": "https://ulemii.com",
+  "os": ["darwin"],
+  "cpu": ["arm64","x64"],
+  "engines": {"node":">=20"},
+  "bin": {"ulemii":"bin/ulemii.mjs"},
+  "files": ["bin/ulemii.mjs","bin/ulemii-native","LICENSE"],
+  "publishConfig": {"access":"public","registry":"https://registry.npmjs.org/"}
+}

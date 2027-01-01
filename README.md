@@ -76,6 +76,16 @@ The model provider receives your request and relevant context, which can include
 
 ## Installation
 
+**macOS 13 or later** · Install Node.js 20+ and run these commands on Apple Silicon or Intel.
+
+```sh
+npm install -g ulemii
+ulemii
+```
+
+The local workspace opens at [127.0.0.1:19620](http://127.0.0.1:19620/). Data stays in `~/.local/share/ulemii/workspace.redb`. Use `ulemii serve` for terminal-only startup, Ctrl+C to stop, or `ulemii cloud` for hosted GitHub sign-in. The universal executable is ad-hoc signed. Installation needs no Rust toolchain.
+
+
 **Hosted** · [Sign in](https://app.ulemii.com/) with an existing account or [apply for the trial](https://docs.google.com/forms/d/e/1FAIpQLSckrULbwm5t1j0UiV7KwVIUwq2-qsMnI4pkikL7Ii1J6K55QA/viewform). New registrations are restricted. The [Android APK](https://app.ulemii.com/ulemii.apk) supports both the hosted workspace and standalone on-device execution (embedding Ulemii and `multiDrive` inside the APK, pairing via Android Wireless Debugging without a computer, and signing in directly with either a ChatGPT or Antigravity account). The [iOS project](apps/mobile/ios/) uses the hosted workspace.
 
 **Local** · With Git and stable Rust installed, start the server from a terminal.
@@ -256,3 +266,7 @@ For research on the agent-as-app workflow, see [LiveUIBench](https://arxiv.org/a
 ## License
 
 [Apache License 2.0](LICENSE) · [Privacy](https://ulemii.com/privacy/) · [Terms](https://ulemii.com/terms/)
+
+## npm releases
+
+For a significant update, raise the stable version in `npm/package.json` on `main`. GitHub Actions tests the package before publishing through npm trusted publishing. Ordinary commits keep the existing version. To retry, run `npm-publish.yml` from `main` with **publish** checked. An existing npm version is never overwritten.
