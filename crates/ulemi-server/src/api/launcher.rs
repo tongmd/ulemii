@@ -25,15 +25,20 @@ pub(super) async fn open(
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;");
-    // Safari should see only the individual app icon on a shortcut page.
-    let shell = shell.replace("/assets/icon.png", &format!("/mini/{id}/icon.png"));
-    Ok(Html(shell.replace(
-        "<title>Ulemii</title>",
-        &format!(
-            r#"<title>{label}</title>
+    // Replace the whole workspace identity, including versioned favicon URLs.
+    // Browsers can use either the touch icon or the favicon for home shortcuts.
+    let (head, rest) = shell
+        .split_once("<!-- launcher:start -->")
+        .expect("launcher start marker");
+    let (_, body) = rest
+        .split_once("<!-- launcher:end -->")
+        .expect("launcher end marker");
+    Ok(Html(format!(
+        r#"{head}<title>{label}</title>
+<link rel="icon" type="image/png" sizes="512x512" href="/mini/{id}/icon.png">
+<link rel="apple-touch-icon" href="/mini/{id}/icon.png">
 <link rel="manifest" crossorigin="use-credentials" href="/mini/{id}/app.webmanifest">
-<meta name="apple-mobile-web-app-title" content="{label}">"#
-        ),
+<meta name="apple-mobile-web-app-title" content="{label}">{body}"#
     )))
 }
 pub(super) async fn manifest(

@@ -287,6 +287,24 @@ final class PhoneTools {
                     });
                 }
                 case "signOut" -> { reply.ok(new JSONObject()); activity.signOut(); }
+                case "meituanTakeout" -> {
+                    if (!userInitiated) { reply.fail(R.string.phone_foreground); return; }
+                    String query = PhoneRecords.field(args, "query", 240);
+                    // Only a search string crosses the bridge. No URLs, package names or
+                    // checkout actions are accepted from a generated app or search result.
+                    try {
+                        activity.startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse("meituanwaimai://waimai.meituan.com/search").buildUpon()
+                                .appendQueryParameter("query", query).build())
+                            .setPackage("com.sankuai.meituan.takeoutnew"));
+                    } catch (ActivityNotFoundException unavailable) {
+                        activity.startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse("imeituan://www.meituan.com/search").buildUpon()
+                                .appendQueryParameter("q", query + " 外卖").build())
+                            .setPackage("com.sankuai.meituan"));
+                    }
+                    reply.ok(new JSONObject().put("status", "opened"));
+                }
                 case "wirelessSettings" -> {
                     try {
                         activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));

@@ -71,6 +71,80 @@ async function start(t, model, fleet) {
   });
 }
 
+test('Meituan delivery searches one screen and hands off only the selected dish on tap', {timeout: 30000}, async t => {
+  const {chromium} = require('playwright');
+  const errors = [], searches = [];
+  const title = '茶社 & 咖啡 · 冰美式';
+  const apps = [{package: 'com.sankuai.meituan'}];
+  const fleet = await mock(t, errors, (req, res, raw) => {
+    if (req.url === '/healthz') return {ok:true, api:'/v1'};
+    if (req.url === '/v1/devices') return [devices[0]];
+    if (req.url === '/v1/apps') return {apps};
+    if (req.url === '/v1/lanes') return [];
+    assert.equal(req.url, '/v1/fleet/browse');
+    const request = JSON.parse(raw);
+    searches.push(request);
+    return {lanes:[{angle:request.angles[0], status:'succeeded', preview_png:png,
+      summary:'茶社有售', items:request.topic==='奶茶'?[]:[
+        {title, summary:'含配送费 18 元', url:'https://example.org', device:devices[0]}
+      ]}]};
+  });
+  const origin = await start(t, fleet, fleet);
+  const search = data => fetch(origin+'/api/multidrive/takeout', {
+    method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(data)
+  });
+  assert.equal((await search({query:' ', expected:''})).status, 422);
+  assert.equal((await search({query:'咖啡', expected:'stale'})).status, 409);
+  assert.equal((await search({query:'咖啡', expected:'', action:'submit'})).status, 422);
+  assert.equal(searches.length, 0);
+
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({locale:'zh-CN', viewport:{width:375,height:755},
+    userAgent:'Android UlemiAndroid/3 UlemiPhone/1'});
+  page.setDefaultTimeout(6000);
+  await page.goto(origin+'/#apps');
+  await page.evaluate(async () => {
+    const {port1, port2} = new MessageChannel();
+    window.handoffs = [];
+    port2.onmessage = async ({data}) => {
+      const msg = JSON.parse(data);
+      if (msg.action) {
+        if (msg.action==='meituanTakeout') window.handoffs.push(msg.args);
+        port2.postMessage(JSON.stringify({phone:msg.id,ok:true,data:{}}));
+      } else {
+        const r = await fetch(msg.url,{method:msg.method,body:msg.body,headers:{'content-type':'application/json'}});
+        port2.postMessage(JSON.stringify([msg.id,r.status,await r.text()]));
+      }
+    };
+    window.dispatchEvent(new MessageEvent('message',{data:'ulemi',ports:[port1]}));
+    await multidriveDetail();
+  });
+  await page.getByPlaceholder('输入菜品或店名').fill('咖啡');
+  await page.getByRole('button',{name:'查外卖'}).click();
+  await page.getByText(title,{exact:true}).waitFor();
+  assert.equal(searches.length, 1);
+  assert.equal(searches[0].package, 'com.sankuai.meituan');
+  assert.equal(searches[0].topic, '咖啡');
+  assert.equal(searches[0].angles.length, 1);
+  assert.deepEqual(await page.evaluate(() => window.handoffs), []);
+  await page.getByRole('button',{name:'去美团点餐'}).click();
+  await page.waitForFunction(() => window.handoffs.length);
+  assert.deepEqual(await page.evaluate(() => window.handoffs), [{query:title}]);
+  await page.getByPlaceholder('输入菜品或店名').fill('奶茶');
+  const response = page.waitForResponse(r=>r.url().endsWith('/api/multidrive/takeout'));
+  await page.getByRole('button',{name:'查外卖'}).click();
+  assert.equal((await (await response).json()).lanes[0].preview_png, undefined);
+  await page.getByText('茶社有售',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'去美团点餐'}).click();
+  await page.waitForFunction(() => window.handoffs.length===2);
+  assert.deepEqual(await page.evaluate(() => window.handoffs[1]), {query:'奶茶'});
+  apps.length = 0;
+  assert.equal((await search({query:'咖啡', expected:''})).status, 422);
+  assert.equal(searches.length, 2);
+  assert.deepEqual(errors, []);
+});
+
 test('parallel mobile browsing, source isolation and in-flight revocation', {timeout: 45000}, async t => {
   const errors = [], requests = [], browsed = [];
   let release, active = 0, peak = 0, dispatches = 0;

@@ -221,7 +221,7 @@ final class Transport {
                             if (!closed && port == sender) sender.postMessage(new WebMessage(answer));
                         };
                         String action = q.optString("action");
-                        if (action.matches("connect|biometric|linkAccount|dictate|audioRecord")) {
+                        if (action.matches("connect|biometric|linkAccount|dictate|audioRecord|meituanTakeout")) {
                             // A status check, restored tab or generated app must never
                             // trigger the system permission sheet on its own.
                             String gate = (action.equals("dictate") || action.equals("audioRecord"))

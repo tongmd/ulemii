@@ -5,9 +5,9 @@ let pinHelpFor, installEvent;
 window.addEventListener('beforeinstallprompt',event=>{
   if (!location.pathname.startsWith('/mini/')) return;
   event.preventDefault();
-  installEvent=event;
+  installEvent={event,path:location.pathname};
   const button=document.querySelector('#install-app');
-  if (button) button.hidden=false;
+  if (button && button.dataset.path===location.pathname) button.hidden=false;
 });
 function startLauncher() {
   const start=/^\/mini\/([\w-][\w.-]{0,95})\/$/.exec(location.pathname);
@@ -24,7 +24,7 @@ function openPinnedApp(id) {
 function pinResult(status) {
   const labels={
     requested:bilingual('请在系统提示中确认添加。','Confirm the shortcut on your home screen.'),
-    pinned:bilingual('已添加到桌面。','Added to the home screen.'),
+    pinned:bilingual('已添加到主屏幕。','Added to the home screen.'),
     unsupported:bilingual('当前桌面不支持添加快捷方式。','Your launcher does not support pinned shortcuts.'),
     error:bilingual('添加失败，请重试。','Unable to add the shortcut. Please retry.')
   };
@@ -42,23 +42,35 @@ async function iconPNG(node,size) {
   await image.decode();
   const canvas=element('canvas');
   canvas.width=canvas.height=size;
-  canvas.getContext('2d').drawImage(image,0,0);
+  const ctx=canvas.getContext('2d');
+  // Home-screen web apps get their mask from the OS. Fill the rounded SVG's
+  // transparent corners with its own background before exporting the PNG.
+  if (!launcherAndroid) {
+    ctx.fillStyle=svg.querySelector('rect[fill]')?.getAttribute('fill') || '#F9F7F1';
+    ctx.fillRect(0,0,size,size);
+  }
+  ctx.drawImage(image,0,0);
   const bytes=canvas.toDataURL().split(',')[1];
   return launcherAndroid && bytes.length>56000 && size>96 ? iconPNG(node,Math.floor(size*0.75)) : bytes;
 }
 const miniPath=id=>'/mini/'+encodeURIComponent(id)+'/';
 function pinRow(app) {
   const row=element('div','pin-row'), info=element('div');
+  const {title}=app.spec || app;
+  row.dataset.app=app.id;
+  const active=()=>row.isConnected && $('#drawer').open && drawerMode==='manage' &&
+    (app.spec ? current===app : !current && apps.some(item=>item.id===app.id && item.version===app.version));
   const icon=appIcon(app);
   const feedback=element('p','',iosPhone ?
     bilingual('在 Safari 点分享，选择“添加到主屏幕”。','In Safari, tap Share, then Add to Home Screen.') :
     bilingual('打开同一应用，数据保存在 Ulemii。','Opens this app with your Ulemii data.'));
   feedback.id='pin-feedback';
-  info.append(element('strong','',app.spec.title),feedback);
-  const pin=button(bilingual('添加到桌面','Add to home screen'),'primary',async()=>{
-    if (current!==app) return;
+  feedback.setAttribute('role','status');
+  info.append(element('strong','',title),feedback);
+  const pin=button(bilingual('添加到主屏幕','Add to home screen'),'primary',async()=>{
+    if (!active()) {feedback.textContent=t('changed');return;}
     if (launcherAndroid) {
-      location.href='ulemi://pin?'+new URLSearchParams({id:app.id,title:app.spec.title,icon:data}).toString().replaceAll('+','%20');
+      location.href='ulemi://pin?'+new URLSearchParams({id:app.id,title,icon:data}).toString().replaceAll('+','%20');
       return;
     }
     if (android) {
@@ -69,15 +81,10 @@ function pinRow(app) {
     try {
       await api('/api/apps/'+app.id+'/shortcut','PUT',data);
       await flush(app.id);
-      if (current===app && pin.isConnected && $('#drawer').open) {
-        if (iosPhone) return await phoneRequest('openSafari',{path:miniPath(app.id)});
-        if (location.pathname===miniPath(app.id)) return showPinHelp(app);
-        const link=miniPath(app.id)+'?pin=1';
-        // Leave the workspace and any unsent drafts intact.
-        const target=element('a'); target.href=link;target.target='_blank';target.rel='noopener';
-        target.click();
-        showPinHelp(app);
-      }
+      if (!active()) return;
+      if (iosPhone) return await phoneRequest('openSafari',{path:miniPath(app.id)});
+      // Leave the workspace and any unsent drafts intact.
+      showPinHelp(app)?.click();
     } catch (e) {feedback.textContent=e.message;}
     finally {pin.disabled=false;}
   });
@@ -89,30 +96,43 @@ function pinRow(app) {
   return row;
 }
 function showPinHelp(app) {
-  if ($('#drawer .pin-help') || app!==current || drawerMode!=='manage') return;
+  const row=$('#drawer .pin-row');
+  if ($('#drawer .pin-help') || row?.dataset.app!==app.id || drawerMode!=='manage') return;
+  const {title}=app.spec || app;
   const box=element('section','pin-help');
-  const link=new URL(miniPath(app.id),location.origin).href;
+  const path=miniPath(app.id);
+  const link=new URL(path,location.origin).href;
   const help=/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel' && navigator.maxTouchPoints>1 ?
     bilingual('在 Safari 打开下方地址，轻点分享，选择“添加到主屏幕”。','Open this address in Safari, tap Share, then Add to Home Screen.') :
     bilingual('在应用页面打开浏览器菜单，选择“添加到主屏幕”或“创建快捷方式”。','Use the browser menu on the app page to install it or create a shortcut.');
-  const url=element('input');url.readOnly=true;url.value=link;url.setAttribute('aria-label',app.spec.title);
+  const url=element('input');url.readOnly=true;url.value=link;url.setAttribute('aria-label',title);
   const install=button(bilingual('安装','Install'),'primary',safe(async()=>{
-    if (!installEvent) return;
-    const offer=installEvent;installEvent=null;install.hidden=true;
+    if (installEvent?.path!==path || location.pathname!==path) return;
+    const offer=installEvent.event;installEvent=null;install.hidden=true;
     await offer.prompt();
   }));
-  install.id='install-app';install.hidden=!installEvent || location.pathname!==miniPath(app.id);
+  install.id='install-app';install.dataset.path=path;
+  install.hidden=installEvent?.path!==path || location.pathname!==path;
   const copy=button(bilingual('复制链接','Copy link'),'quiet',safe(async()=>{await copyAnswer(link);copy.textContent=t('copied');}));
   const actions=actionGroup(install,copy);
+  let open;
+  if (location.pathname!==path) {
+    // Browsers may block the automatically opened tab after the icon upload.
+    open=element('a','primary',bilingual('打开安装页','Open install page'));
+    open.href=link+'?pin=1';open.target='_blank';open.rel='noopener';
+    actions.prepend(open);
+  }
   if (!/Android|iPhone|iPad|iPod/.test(navigator.userAgent)) {
     actions.append(button(bilingual('下载快捷方式','Download shortcut'),'quiet',()=>{
       const mac=/Mac/.test(navigator.platform);
       const file=mac?'<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>URL</key><string>'+link+'</string></dict></plist>':'[InternetShortcut]\r\nURL='+link+'\r\n';
-      saveFile(new Blob([file],{type:'application/octet-stream'}),app.spec.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_')+(mac?'.webloc':'.url'));
+      saveFile(new Blob([file],{type:'application/octet-stream'}),title.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_')+(mac?'.webloc':'.url'));
     }));
   }
   box.append(element('p','',help),url,actions);
-  $('#drawer .pin-row')?.after(box);
+  row.querySelector('#pin-shortcut').hidden=true;
+  row.after(box);
+  return open;
 }
 function saveFile(blob,name) {
   const a=element('a'); a.href=URL.createObjectURL(blob);a.download=name;a.click();
@@ -362,6 +382,7 @@ function galleryNew() {
   prompt.focus();
 }
 function galleryActions(body,item,opened=false) {
+  if (!opened) body.append(pinRow(item));
   const form=element('form','gallery-name'), label=element('label','field',bilingual('应用名称','App name'));
   const name=element('input');
   name.required=true; name.maxLength=240; name.value=item.title; name.dataset.app=item.id;
