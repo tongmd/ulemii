@@ -75,13 +75,19 @@ test('Meituan delivery searches one screen and hands off only the selected dish 
   const {chromium} = require('playwright');
   const errors = [], searches = [];
   const title = '茶社 & 咖啡 · 冰美式';
+  let legacy = false, dispatched;
   const apps = [{package: 'com.sankuai.meituan'}];
   const fleet = await mock(t, errors, (req, res, raw) => {
     if (req.url === '/healthz') return {ok:true, api:'/v1'};
     if (req.url === '/v1/devices') return [devices[0]];
     if (req.url === '/v1/apps') return {apps};
     if (req.url === '/v1/lanes') return [];
+    if (legacy && req.url === '/v1/fleet/dispatch') {
+      dispatched = JSON.parse(raw).lanes;
+      return {lanes:[{id: devices[0] + '#' + dispatched[0].slot, starting:false}], failed:0};
+    }
     assert.equal(req.url, '/v1/fleet/browse');
+    if (legacy) { res.statusCode = 404; return {}; }
     const request = JSON.parse(raw);
     searches.push(request);
     return {lanes:[{angle:request.angles[0], status:'succeeded', preview_png:png,
@@ -139,6 +145,12 @@ test('Meituan delivery searches one screen and hands off only the selected dish 
   await page.getByRole('button',{name:'去美团点餐'}).click();
   await page.waitForFunction(() => window.handoffs.length===2);
   assert.deepEqual(await page.evaluate(() => window.handoffs[1]), {query:'奶茶'});
+  legacy = true;
+  assert.equal((await search({query:'咖啡', expected:''})).status, 200);
+  assert.equal(dispatched.length, 1);
+  assert.ok(dispatched[0].task.includes('咖啡'));
+  assert.ok(dispatched[0].task.includes(searches[0].angles[0]));
+  assert.match(dispatched[0].task, /minimum spend, delivery fee/);
   apps.length = 0;
   assert.equal((await search({query:'咖啡', expected:''})).status, 422);
   assert.equal(searches.length, 2);
