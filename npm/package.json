@@ -2,7 +2,7 @@
   "name": "ulemii",
   "version": "0.1.0",
   "description": "Ulemii local workspace for macOS, with native Apple Silicon and Intel support",
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "Apache-2.0",
   "repository": {"type":"git","url":"git+https://github.com/tongmd/ulemii.git","directory":"npm"},
   "homepage": "https://ulemii.com",
   "os": ["darwin"],
