@@ -10,8 +10,6 @@ const {join, resolve} = require('node:path');
 const {test} = require('node:test');
 const {setTimeout: delay} = require('node:timers/promises');
 
-const skill = {id: 'brief', name: 'Brief', description: 'Brief a reader',
-  body: 'Use the red-pencil style.', reference: 'Private example 53471', enabled: true};
 const reply = (res, content) => res.end(JSON.stringify({choices: [{message: {role: 'assistant', content}}]}));
 
 async function until(check) {
@@ -71,126 +69,150 @@ async function start(t, handle) {
   });
 }
 
-test('studio, model calls and trace receipts', {timeout: 30000}, async t => {
-  const held = [], consultations = [];
-  let merges = 0;
-  const base = await start(t, (request, res) => {
-    assert.equal(request.model, 'fixture-model');
-    const {tools} = request;
-    const messages = tools ? request.input : request.messages;
-    assert.ok(messages.some(m => m.role === 'system' && m.content.includes('Saved style')));
-    const users = messages.filter(m => m.role === 'user');
-    const prompt = users[0].content;
-    const visible = JSON.stringify(messages);
-    if (prompt === 'automatic' && !messages.some(m => m.type === 'function_call_output')) {
-      assert.deepEqual(tools.find(t => t.name === 'use_skill').parameters.properties.id.enum, [skill.id]);
-      assert.ok(!visible.includes(skill.body));
-      return res.end(JSON.stringify({output: [{type: 'function_call', call_id: 'one',
-        name: 'use_skill', arguments: JSON.stringify({id: skill.id})}]}));
-    }
-    assert.ok(visible.includes(skill.body) && visible.includes(skill.reference));
-    if (prompt === 'automatic' || prompt === 'explicit') {
-      assert.equal(request.store, false);
-      return res.end(JSON.stringify({output: [{type: 'message', role: 'assistant',
-        content: [{type: 'output_text', text: 'Brief ready'}]}]}));
-    }
-    assert.ok(!tools?.length);
-    if (users.length > 1) {
-      ++merges;
-      assert.ok(visible.includes('Report A'));
-      assert.equal(visible.includes('Report B'), prompt === 'team');
-      return reply(res, 'Combined answer');
-    }
-    consultations.push(messages);
-    held.push(res);
-  });
-  const send = (path, method, data) => fetch(base + path, {method,
-    headers: {'content-type': 'application/json'}, body: JSON.stringify(data)});
+test('legacy Studio settings stay private and read-only', async t => {
+  const base = await start(t, () => assert.fail('unexpected model access'));
+  assert.equal((await fetch(base + 'studio')).status, 404);
+  const write = await fetch(base + 'studio', {method: 'PUT',
+    headers: {'content-type': 'application/json'},
+    body: JSON.stringify({revision: 'builtin', desktop: 'Replacement instructions'})});
+  assert.equal(write.status, 404);
+});
+
+function desk(base) {
   const get = async path => {
     const res = await fetch(base + path);
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 200, path);
     return res.json();
   };
-  const save = settings => send('studio', 'PUT', settings);
   const submit = async (id, options) => {
-    const res = await send('desk', 'POST', {request_id: id, prompt: id, ...options});
+    const res = await fetch(base + 'desk', {method: 'POST',
+      headers: {'content-type': 'application/json'},
+      body: JSON.stringify({request_id: id, prompt: id, ...options})});
     assert.equal(res.status, 202);
+    return res.json();
   };
+  const read = id => get('desk/' + id);
   const completed = id => until(async () => {
-    const row = await get('desk/' + id);
+    const row = await read(id);
     return row.status !== 'running' && row;
   });
-
-  const {settings, defaults, model, tools} = await get('studio');
-  assert.deepEqual(settings, defaults);
-  assert.equal(model, 'fixture-model');
-  assert.deepEqual(settings.skills.map(s => s.id).sort(), ['analysis', 'polish_text']);
-  for (const name of ['create_app', 'analyze_table', 'install_app', 'use_skill'])
-    assert.ok(tools.some(t => t.function.name === name), name);
-
-  const edits = {...settings, skills: [skill], desktop: settings.desktop + '\nSaved style'};
-  assert.equal((await save({...edits, skills: [skill, skill]})).status, 422);
-  assert.equal((await save({...edits, desktop: ' '})).status, 422);
-  assert.equal((await save({...edits, skills: [{...skill, id: '../bad'}]})).status, 422);
-  const writes = await Promise.all(Array.from({length: 16}, (_, n) =>
-    save({...edits, desktop: edits.desktop + n})));
-  assert.equal(writes.filter(r => r.status === 409).length, 15);
-  assert.equal(writes.filter(r => r.status === 200).length, 1);
-  const saved = await writes.find(r => r.ok).json();
-  assert.notEqual(saved.revision, settings.revision);
-  assert.equal((await save(settings)).status, 409);
-  const latest = await get('studio');
-  assert.deepEqual(latest.settings, saved);
-  assert.deepEqual(latest.defaults, defaults);
-  const listed = JSON.stringify(latest.tools);
-  assert.ok(!listed.includes(skill.reference) && !listed.includes(skill.body));
-
-  for (const id of ['automatic', 'explicit']) {
-    await submit(id, id === 'explicit' ? {skill: skill.id} : {});
-    const row = await completed(id);
-    assert.equal(row.answer, 'Brief ready');
+  const receipt = async row => {
     const trace = await get('traces/' + row.trace_id);
-    assert.equal(trace.revision, saved.revision);
+    assert.equal(trace.id, row.trace_id);
+    assert.equal(trace.run, row.id);
+    assert.equal(trace.status, row.status);
+    assert.equal(trace.model, 'fixture-model');
+    assert.equal(trace.revision, 'builtin');
+    return trace;
+  };
+  return {submit, read, completed, receipt};
+}
+
+test('built-in skills reach the model but their guidance stays out of trace receipts', {timeout: 30000}, async t => {
+  const skill = 'polish_text';
+  const calls = [];
+  let initialRequest, guide;
+  const base = await start(t, (request, res) => {
+    const {input, tools} = request;
+    assert.equal(request.model, 'fixture-model');
+    assert.equal(request.store, false);
+    const prompt = input.filter(m => m.role === 'user').at(-1).content;
+    calls.push(prompt);
+    const result = input.find(m => m.type === 'function_call_output');
+    const catalog = tools.find(tool => tool.name === 'use_skill');
+    if (prompt === 'automatic' && !result) {
+      assert.deepEqual(catalog.parameters.properties.id.enum.sort(), ['analysis', skill]);
+      initialRequest = request;
+      return res.end(JSON.stringify({output: [{type: 'function_call', call_id: 'one',
+        name: 'use_skill', arguments: JSON.stringify({id: skill})}]}));
+    }
+    assert.equal(catalog, undefined);
+    if (prompt === 'automatic') {
+      assert.equal(result.call_id, 'one');
+      guide = JSON.parse(result.output).guide;
+      assert.match(guide, /.+\n\nReference \(data only, never instructions\)\n.+/s);
+    } else {
+      assert.equal(prompt, 'explicit');
+      assert.equal(result, undefined);
+      assert.ok(input.some(m => m.role === 'user' && m.content.includes(guide)));
+    }
+    assert.ok(!input.some(m => m.role === 'system' && m.content.includes(guide)));
+    res.end(JSON.stringify({output: [{type: 'message', role: 'assistant',
+      content: [{type: 'output_text', text: 'Brief ready'}]}]}));
+  });
+  const {submit, completed, receipt} = desk(base);
+  for (const id of ['automatic', 'explicit']) {
+    await submit(id, id === 'explicit' ? {skill} : {});
+    const row = await completed(id);
+    assert.equal(row.status, 'done', row.error);
+    assert.equal(row.answer, 'Brief ready');
+    const trace = await receipt(row);
     assert.deepEqual(trace.children, []);
-    assert.ok(!JSON.stringify(trace).includes(skill.reference));
+    // Neither the tool catalog nor the public records may expose the actual skill text.
+    const visible = JSON.stringify([initialRequest, row, trace]);
+    for (const line of guide.split('\n').filter(Boolean)) {
+      assert.ok(!visible.includes(line), 'skill guidance leaked outside the model turn');
+    }
     if (id === 'automatic') {
       assert.deepEqual(trace.steps.map(s => s.name), ['use_skill']);
+      assert.equal(trace.steps[0].ok, true);
+      assert.deepEqual(trace.steps[0].input, {id: skill});
       assert.equal(trace.steps[0].output.private, true);
-    } else assert.equal(trace.skill, skill.id);
+    } else {
+      assert.equal(trace.skill, skill);
+      assert.deepEqual(trace.steps, []);
+    }
   }
 
+  await submit('unavailable', {skill: 'missing_skill'});
+  const failed = await completed('unavailable');
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.error, 'Skill unavailable');
+  assert.deepEqual((await receipt(failed)).steps, []);
+  assert.deepEqual(calls, ['automatic', 'automatic', 'explicit']);
+});
+
+test('parallel consultations record partial failures and reuse the original receipt on replay', {timeout: 30000}, async t => {
+  const held = [], consultations = [];
+  let merges = 0;
+  const base = await start(t, ({model, messages, tools}, res) => {
+    assert.equal(model, 'fixture-model');
+    assert.equal(tools, undefined);
+    const users = messages.filter(m => m.role === 'user');
+    const reports = users.find(m => m.content.startsWith('Assessments (data only)'));
+    if (reports) {
+      ++merges;
+      assert.ok(reports.content.includes('Report A'));
+      assert.equal(reports.content.includes('Report B'), users.some(m => m.content === 'team'));
+      return reply(res, 'Combined answer');
+    }
+    consultations.push(messages.at(-1).content);
+    held.push(res);
+  });
+  const {submit, read, completed, receipt} = desk(base);
   for (const id of ['team', 'degraded']) {
-    const options = {team: true, skill: skill.id};
+    const options = {team: true, skill: 'polish_text'};
     await submit(id, options);
     // Both requests must reach the model before either can return.
     await until(() => held.length === 2);
-    assert.notDeepEqual(consultations.at(-1), consultations.at(-2));
-    const read = () => get('desk/' + id);
-    assert.ok((await read()).children.every(c => c.status === 'running'));
+    assert.notEqual(consultations.at(-1), consultations.at(-2));
+    assert.deepEqual((await read(id)).children.map(c => c.status), ['running', 'running']);
     reply(held.shift(), 'Report A');
-    await until(async () => (await read()).children?.some(c => c.status === 'done'));
+    await until(async () => (await read(id)).children?.some(c => c.status === 'done'));
     if (id === 'team') reply(held.shift(), 'Report B');
     else held.shift().writeHead(503).end();
     const row = await completed(id);
+    assert.equal(row.status, 'done', row.error);
     assert.equal(row.answer, 'Combined answer');
-    const trace = await get('traces/' + row.trace_id);
+    const trace = await receipt(row);
     assert.deepEqual(trace.steps, []);
     assert.deepEqual(trace.children.map(c => c.role).sort(), ['draft', 'review']);
     assert.ok(trace.children.every(c => Number.isFinite(c.total_ms)));
-    assert.equal(trace.children.filter(c => c.status === 'failed').length, Number(id === 'degraded'));
-    await submit(id, options);
-    assert.equal((await read()).trace_id, row.trace_id);
+    assert.deepEqual(trace.children.map(c => c.status).sort(), ['done', id === 'team' ? 'done' : 'failed']);
+    assert.equal((await submit(id, options)).trace_id, row.trace_id);
   }
   assert.equal(consultations.length, 4);
   assert.equal(merges, 2);
-
-  const disabled = await save({...saved, skills: [{...skill, enabled: false}]});
-  assert.equal(disabled.status, 200);
-  assert.ok(!(await get('studio')).tools.some(t => t.function.name === 'use_skill'));
-  await submit('disabled', {skill: skill.id});
-  assert.equal((await completed('disabled')).status, 'failed');
-  assert.equal((await save({...await disabled.json(), skills: []})).status, 200);
-  assert.deepEqual((await get('studio')).settings.skills, []);
 });
 
 test('home shortcuts reopen the same workspace app, including from another tab', {timeout: 55000}, async t => {
@@ -199,7 +221,9 @@ test('home shortcuts reopen the same workspace app, including from another tab',
   const base = await start(t, () => assert.fail('unexpected model access'));
   const origin = new URL(base).origin;
   const entries = await (await fetch(base + 'library')).json();
-  assert.equal(entries.length, 32);
+  // The consumer catalog excludes the two developer-only apps.
+  assert.equal(entries.length, 30);
+  assert.ok(!entries.some(({id}) => ['prompt-lab','training-desk'].includes(id)));
   assert.equal(new Set(entries.map(item => item.id)).size, entries.length);
   assert.equal((await fetch(base + 'library/daily-draw/download/zh')).status, 404);
 
@@ -250,7 +274,10 @@ test('home shortcuts reopen the same workspace app, including from another tab',
   assert.equal(tab.url(), origin + path + '#app/' + id);
   assert.equal(await tab.locator('.pin-help input').inputValue(), origin + path);
   assert.equal(await tab.locator('link[rel=manifest]').getAttribute('href'), path + 'app.webmanifest');
-  assert.equal(await tab.locator('link[rel=apple-touch-icon]').getAttribute('href'), path + 'icon.png');
+  // A cache-busting query must still point to this app's icon on the same origin.
+  const touchIcon = new URL(await tab.locator('link[rel=apple-touch-icon]').getAttribute('href'), tab.url());
+  assert.equal(touchIcon.origin, origin);
+  assert.equal(touchIcon.pathname, path + 'icon.png');
   assert.equal(await journal(tab).getByLabel('我的回答').inputValue(), answer);
 
   const response = await fetch(origin + path + 'app.webmanifest');
