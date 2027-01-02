@@ -1,64 +1,64 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Warm paper linen canvas matching Ulemi finalized visual language -->
-    <color name="ulemi_bg_top">#F9F7F1</color>
-    <color name="ulemi_bg_mid">#F6F4EC</color>
-    <color name="ulemi_bg_bottom">#EFECE3</color>
-    <color name="ulemi_mist_highlight">#B3FFFDF8</color>
+    <!-- Warm paper linen canvas matching Ulemii finalized visual language -->
+    <color name="ulemii_bg_top">#F9F7F1</color>
+    <color name="ulemii_bg_mid">#F6F4EC</color>
+    <color name="ulemii_bg_bottom">#EFECE3</color>
+    <color name="ulemii_mist_highlight">#B3FFFDF8</color>
 
     <!-- Pure white floating card with delicate warm stone border -->
-    <color name="ulemi_card_surface">#FFFFFF</color>
-    <color name="ulemi_card_stroke">#EAE6DC</color>
+    <color name="ulemii_card_surface">#FFFFFF</color>
+    <color name="ulemii_card_stroke">#EAE6DC</color>
 
     <!-- Luminous cream bear portrait medallion -->
-    <color name="ulemi_mark_surface">#FFFDF8</color>
-    <color name="ulemi_mark_surface_bottom">#F5EFE2</color>
-    <color name="ulemi_mark_ring">#FFFFFF</color>
-    <color name="ulemi_mark_stroke">#EAE4D7</color>
+    <color name="ulemii_mark_surface">#FFFDF8</color>
+    <color name="ulemii_mark_surface_bottom">#F5EFE2</color>
+    <color name="ulemii_mark_ring">#FFFFFF</color>
+    <color name="ulemii_mark_stroke">#EAE4D7</color>
 
     <!-- Warm linen input field -->
-    <color name="ulemi_input_surface">#F7F5EE</color>
-    <color name="ulemi_input_surface_focused">#FFFFFF</color>
-    <color name="ulemi_input_surface_disabled">#F1EFE8</color>
-    <color name="ulemi_input_stroke">#E8E3D8</color>
-    <color name="ulemi_input_stroke_disabled">#ECE8DF</color>
+    <color name="ulemii_input_surface">#F7F5EE</color>
+    <color name="ulemii_input_surface_focused">#FFFFFF</color>
+    <color name="ulemii_input_surface_disabled">#F1EFE8</color>
+    <color name="ulemii_input_stroke">#E8E3D8</color>
+    <color name="ulemii_input_stroke_disabled">#ECE8DF</color>
 
     <!-- Calm warm ink hierarchy -->
-    <color name="ulemi_ink_primary">#1F241F</color>
-    <color name="ulemi_ink_secondary">#5F665E</color>
-    <color name="ulemi_ink_hint">#7C827A</color>
-    <color name="ulemi_icon_muted">#747C73</color>
+    <color name="ulemii_ink_primary">#1F241F</color>
+    <color name="ulemii_ink_secondary">#5F665E</color>
+    <color name="ulemii_ink_hint">#7C827A</color>
+    <color name="ulemii_icon_muted">#747C73</color>
 
-    <!-- Signature Ulemi botanical pine primary action -->
-    <color name="ulemi_accent">#2D5A43</color>
-    <color name="ulemi_accent_pressed">#224735</color>
-    <color name="ulemi_accent_disabled">#DCE0DA</color>
-    <color name="ulemi_button_text">#FDFCF8</color>
-    <color name="ulemi_button_text_disabled">#8A9289</color>
-    <color name="ulemi_button_ripple">#2EFFFFFF</color>
-    <color name="ulemi_control_highlight">#1F2D5A43</color>
+    <!-- Signature Ulemii botanical pine primary action -->
+    <color name="ulemii_accent">#2D5A43</color>
+    <color name="ulemii_accent_pressed">#224735</color>
+    <color name="ulemii_accent_disabled">#DCE0DA</color>
+    <color name="ulemii_button_text">#FDFCF8</color>
+    <color name="ulemii_button_text_disabled">#8A9289</color>
+    <color name="ulemii_button_ripple">#2EFFFFFF</color>
+    <color name="ulemii_control_highlight">#1F2D5A43</color>
 
     <!-- Quiet warm-linen secondary pill action -->
-    <color name="ulemi_secondary_surface">#F6F4EC</color>
-    <color name="ulemi_secondary_surface_pressed">#ECE8DD</color>
-    <color name="ulemi_secondary_surface_disabled">#F3F1EA</color>
-    <color name="ulemi_secondary_stroke">#E6E1D5</color>
-    <color name="ulemi_secondary_ripple">#1A2D5A43</color>
-    <color name="ulemi_secondary_text">#2D5A43</color>
-    <color name="ulemi_secondary_text_disabled">#98A097</color>
+    <color name="ulemii_secondary_surface">#F6F4EC</color>
+    <color name="ulemii_secondary_surface_pressed">#ECE8DD</color>
+    <color name="ulemii_secondary_surface_disabled">#F3F1EA</color>
+    <color name="ulemii_secondary_stroke">#E6E1D5</color>
+    <color name="ulemii_secondary_ripple">#1A2D5A43</color>
+    <color name="ulemii_secondary_text">#2D5A43</color>
+    <color name="ulemii_secondary_text_disabled">#98A097</color>
 
     <!-- Soft terracotta error feedback -->
-    <color name="ulemi_error_surface">#FCF1EE</color>
-    <color name="ulemi_error_stroke">#EED2CA</color>
-    <color name="ulemi_error_ink">#9B3F33</color>
+    <color name="ulemii_error_surface">#FCF1EE</color>
+    <color name="ulemii_error_stroke">#EED2CA</color>
+    <color name="ulemii_error_ink">#9B3F33</color>
 
     <!-- Provider, link, and subdued auth actions -->
-    <color name="ulemi_provider_surface">#FCFBF8</color>
-    <color name="ulemi_provider_surface_pressed">#F2EFE7</color>
-    <color name="ulemi_provider_surface_disabled">#F4F2EC</color>
-    <color name="ulemi_provider_stroke">#DFDAD0</color>
-    <color name="ulemi_provider_stroke_pressed">#D3CDC1</color>
-    <color name="ulemi_link_pressed">#122D5A43</color>
-    <color name="ulemi_subdued_pressed">#F3F0E7</color>
-    <color name="ulemi_subdued_ripple">#145F665E</color>
+    <color name="ulemii_provider_surface">#FCFBF8</color>
+    <color name="ulemii_provider_surface_pressed">#F2EFE7</color>
+    <color name="ulemii_provider_surface_disabled">#F4F2EC</color>
+    <color name="ulemii_provider_stroke">#DFDAD0</color>
+    <color name="ulemii_provider_stroke_pressed">#D3CDC1</color>
+    <color name="ulemii_link_pressed">#122D5A43</color>
+    <color name="ulemii_subdued_pressed">#F3F0E7</color>
+    <color name="ulemii_subdued_ripple">#145F665E</color>
 </resources>

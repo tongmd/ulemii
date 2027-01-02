@@ -5,7 +5,7 @@ import WebKit
 @testable import LiveUI
 
 final class ImageToolsTests: XCTestCase {
-    let connection = Connection(address: "https://workspace.example/", username: "user", password: "fixture", realm: "Ulemi")
+    let connection = Connection(address: "https://workspace.example/", username: "user", password: "fixture", realm: "Ulemii")
 
     func testMediaRequiresCurrentAuthenticatedSameOriginFrame() {
         func allows(_ scheme: String = "https", _ host: String = "workspace.example", _ port: Int = 0,

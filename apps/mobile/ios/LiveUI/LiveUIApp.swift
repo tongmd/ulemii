@@ -436,7 +436,7 @@ struct RootView: View {
     }
 
     private func setAwake(_ phase: ScenePhase) {
-        guard ProcessInfo.processInfo.arguments.contains("--ulemi-keep-awake") else { return }
+        guard ProcessInfo.processInfo.arguments.contains("--ulemii-keep-awake") else { return }
         UIApplication.shared.isIdleTimerDisabled = phase == .active
     }
 

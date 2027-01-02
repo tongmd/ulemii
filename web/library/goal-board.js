@@ -14,7 +14,7 @@ function paint(){
       solve.disabled=true;
       try{
         const past=plan.steps.filter(s=>s.done).map(s=>s.result.slice(0,300)).join('\n').slice(0,2000);
-        result.value=step.result=await window.ulemi.ai(t('完成当前步骤，给出可复核的结果。涉及外部操作时列出待办，不能声称已执行。','Work on this step. Give a verifiable result. List any external actions still needed.')+'\n'+goal.value+'\n'+step.task+'\n'+past);
+        result.value=step.result=await window.ulemii.ai(t('完成当前步骤，给出可复核的结果。涉及外部操作时列出待办，不能声称已执行。','Work on this step. Give a verifiable result. List any external actions still needed.')+'\n'+goal.value+'\n'+step.task+'\n'+past);
         save();
       }catch(e){notify(e.message);}finally{solve.disabled=false;}
     });
@@ -26,7 +26,7 @@ const suggest=btn(t('生成计划','Draft a plan'),async()=>{
   if(!goal.value.trim())return notify(t('请先填写目标','Enter a goal'));
   suggest.disabled=true;
   try{
-    const text=await window.ulemi.ai(t('将目标拆为最多六个能单独验收的步骤，每行一步，只给步骤。','Split the goal into up to six verifiable steps. One step per line, no preface.')+'\n'+goal.value);
+    const text=await window.ulemii.ai(t('将目标拆为最多六个能单独验收的步骤，每行一步，只给步骤。','Split the goal into up to six verifiable steps. One step per line, no preface.')+'\n'+goal.value);
     text.split('\n').filter(s=>s.trim()).slice(0,6).forEach(s=>add(s.slice(0,400)));
     save();paint();status.textContent=t('请核对步骤，逐项处理并验收。','Review, run, and verify each step.');
   }catch(e){notify(e.message);}finally{suggest.disabled=false;}

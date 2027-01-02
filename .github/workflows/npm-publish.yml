@@ -85,9 +85,9 @@ jobs:
           MACOSX_DEPLOYMENT_TARGET: '13.0'
         run: |
           for target in aarch64-apple-darwin x86_64-apple-darwin; do
-            cargo build --locked --release --target "$target" --bin ulemi
+            cargo build --locked --release --target "$target" --bin ulemii
           done
-          bash npm/package-mac.sh target/aarch64-apple-darwin/release/ulemi target/x86_64-apple-darwin/release/ulemi
+          bash npm/package-mac.sh target/aarch64-apple-darwin/release/ulemii target/x86_64-apple-darwin/release/ulemii
       - uses: actions/upload-artifact@v4
         with:
           name: npm-archive

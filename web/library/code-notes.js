@@ -44,11 +44,11 @@ const review=btn(t('解释选中代码','Explain selection'),async()=>{
   const text=source.value.slice(source.selectionStart,source.selectionEnd)||source.value;
   if(!text.trim()||text.length>6000)return notify(t('请选择 1 到 6000 个字符。','Select 1 to 6000 characters.'));
   review.disabled=true;
-  try{showText(t('解释','Explanation'),await window.ulemi.ai(t('简要解释以下代码的作用和边界情况，不执行。','Explain the code and its edge cases without executing it.')+'\n'+state.lang+'\n'+text));}
+  try{showText(t('解释','Explanation'),await window.ulemii.ai(t('简要解释以下代码的作用和边界情况，不执行。','Explain the code and its edge cases without executing it.')+'\n'+state.lang+'\n'+text));}
   catch(e){notify(e.message);}finally{review.disabled=false;}
 });
 state.lang=read('language',state.lang);
 for(const lang of Object.keys(languages))state.files[lang]=read('code.'+lang,state.files[lang]||'');
-root.append(picker,stats,source,h('div',{className:'actions'},btn(t('复制源码','Copy code'),()=>showText(state.lang,source.value)),window.ulemi?.ai&&review),code,
+root.append(picker,stats,source,h('div',{className:'actions'},btn(t('复制源码','Copy code'),()=>showText(state.lang,source.value)),window.ulemii?.ai&&review),code,
   field(t('从文件导入','Import file'),file));
 openFile();

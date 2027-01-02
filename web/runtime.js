@@ -3,13 +3,13 @@
   // Set the language before the bundled app's opening html tag is parsed.
   const lang = new URLSearchParams(location.search).get('lang');
   if (lang === 'zh' || lang === 'en') document.documentElement.lang = lang;
-  const data = new Map(Object.entries(window.__ulemiRecords));
-  delete window.__ulemiRecords;
+  const data = new Map(Object.entries(window.__ulemiiRecords));
+  delete window.__ulemiiRecords;
   const pending = new Map();
   let sequence = 0, effects = 0;
   function send(action, detail = {}) {
     effects++;
-    parent.postMessage({bridge:'ulemi',action,...detail}, '*');
+    parent.postMessage({bridge:'ulemii',action,...detail}, '*');
   }
   const methods = {
     key(index) { return [...data.keys()][Number(index)] ?? null; },
@@ -47,7 +47,7 @@
   const channel=new MessageChannel();
   const post=channel.port1.postMessage.bind(channel.port1);
   channel.port1.onmessage=event=>settle(event.data);
-  parent.postMessage({bridge:'ulemi',action:'tools'},'*',[channel.port2]);
+  parent.postMessage({bridge:'ulemii',action:'tools'},'*',[channel.port2]);
   let gesture;
   const phase=Function.prototype.call.bind(Object.getOwnPropertyDescriptor(Event.prototype,'eventPhase').get);
   // Resolve common interactions locally. Never forward keystrokes, field values
@@ -74,7 +74,7 @@
     const commit=event.type==='change' && (control.matches('select') ||
       (control===changing && control.matches('input[type=checkbox],input[type=range]')));
     if (event.type==='change') changing=null;
-    const deferred=control.hasAttribute('data-ulemi-feature');
+    const deferred=control.hasAttribute('data-ulemii-feature');
     if (!(event.type==='click' && button || commit || event.type==='submit' && button || event.type==='drop')) return;
     const controlId=control.id;
     if (document.querySelectorAll('[id="'+controlId+'"]').length!==1) return;
@@ -89,7 +89,7 @@
       request('feature',{controlId},(action,data)=>post({action,...data})).then(result=>{
         // Apply only a checked, local handler to the original sandbox control.
         if (!result?.handler || !control.isConnected || control.id!==controlId) return;
-        control.removeAttribute('data-ulemi-feature');
+        control.removeAttribute('data-ulemii-feature');
         control.setAttribute(commit?'onchange':'onclick',result.handler);
         if (document.hidden || !result.activate) return;
         if (commit) control.dispatchEvent(new Event('change',{bubbles:true}));
@@ -159,13 +159,13 @@
     ai(prompt,context = {}) { return request('ai',{prompt:String(prompt),context}); },
     run(name,context = {}) { return request('run',{name:String(name),context}); },
     experiment(input) {return request('experiment',{input});},
-    videoExport: !navigator.userAgent.includes(' UlemiAndroid/'),
-    capture: !navigator.userAgent.includes(' UlemiAndroid/') && window.MediaRecorder ? ()=>request('capture',{}) : undefined,
+    videoExport: !navigator.userAgent.includes(' UlemiiAndroid/'),
+    capture: !navigator.userAgent.includes(' UlemiiAndroid/') && window.MediaRecorder ? ()=>request('capture',{}) : undefined,
     setContext,
     localStorage:storage,
   });
   Object.defineProperties(window,{
-    ulemi:{value:bridge},
+    ulemii:{value:bridge},
   });
   function sync(key,value) {
     const oldValue=methods.getItem(key);
@@ -174,7 +174,7 @@
     dispatchEvent(new StorageEvent('storage',{key,oldValue,newValue:value}));
   }
   addEventListener('message',event => {
-    if (event.source !== parent || event.data?.bridge !== 'ulemi') return;
+    if (event.source !== parent || event.data?.bridge !== 'ulemii') return;
     if (event.data.action==='storage') return sync(event.data.key,event.data.value);
     if (event.data.action==='snapshot') {
       const snapshot=event.data.data;

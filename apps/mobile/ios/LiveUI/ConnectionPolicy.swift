@@ -4,7 +4,7 @@ struct Connection: Codable, Equatable {
     static let defaultAddress = "https://app.ulemii.com/"
     static let browserLoginURL = URL(string: defaultAddress + "login?device=1")!
     static func personal(password: String) -> Connection {
-        Connection(address: defaultAddress, username: "stone", password: password, realm: "Ulemi")
+        Connection(address: defaultAddress, username: "stone", password: password, realm: "Ulemii")
     }
 
     let address: String
@@ -80,7 +80,7 @@ enum RegionalLanguage: String {
         return .en
     }
 
-    var userAgent: String { "UlemiMobile/1 UlemiLocale/\(rawValue)" }
+    var userAgent: String { "UlemiiMobile/1 UlemiiLocale/\(rawValue)" }
 }
 
 func localText(_ english: String, _ chinese: String) -> String {

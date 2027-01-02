@@ -62,7 +62,7 @@ async function suggest(ai) {
   let text=quote;
   if(ai){
     review.disabled=true;
-    try{text=(await window.ulemi.ai(t('精修下段 LaTeX。保留命令、公式、引用和事实。仅输出替换文本。','Polish this LaTeX excerpt preserving commands, math, references and facts. Return only the replacement.')+'\n'+quote)).slice(0,1600);}
+    try{text=(await window.ulemii.ai(t('精修下段 LaTeX。保留命令、公式、引用和事实。仅输出替换文本。','Polish this LaTeX excerpt preserving commands, math, references and facts. Return only the replacement.')+'\n'+quote)).slice(0,1600);}
     catch(e){notify(e.message);return;}finally{review.disabled=false;}
   }
   if(doc.source!==source)return notify(t('原文已更改，请重新审阅','Source changed. Review again.'));
@@ -83,7 +83,7 @@ file.onchange=async()=>{
   file.parentNode.after(prompt);
 };
 root.append(field(t('LaTeX 源码','LaTeX source'),editor),count,h('div',{className:'actions'},
-  btn(t('检查','Check'),inspect),btn(t('建议修改选段','Suggest edit'),()=>suggest(false),'primary'),window.ulemi?.ai&&review),
+  btn(t('检查','Check'),inspect),btn(t('建议修改选段','Suggest edit'),()=>suggest(false),'primary'),window.ulemii?.ai&&review),
   findings,comments,h('details',null,h('summary',null,t('结构预览，最多 180 段','Outline preview, up to 180 blocks')),paper),
   field(t('导入 .tex','Import .tex'),file),btn(t('复制源码','Copy source'),()=>showText('LaTeX',doc.source)));
 inspect();reviews();

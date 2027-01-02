@@ -3,8 +3,8 @@
 // One trusted document owns the navigation, permissions and phone port.
 // Sandboxed app frames can request a sheet, never a native session or its data.
 const wideDesk = matchMedia('(min-width:1024px)');
-const iosPhone = window.webkit?.messageHandlers?.ulemiPhone;
-const nativePhone = !!iosPhone || navigator.userAgent.includes(' UlemiPhone/1');
+const iosPhone = window.webkit?.messageHandlers?.ulemiiPhone;
+const nativePhone = !!iosPhone || navigator.userAgent.includes(' UlemiiPhone/1');
 let deskView='chat', returnView='chat', homeDraft='', phoneSpace, phonePort, phoneSerial=0;
 const phoneRequests=new Map();
 const timeZone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -12,7 +12,7 @@ const tr=(cn,en)=>bilingual(cn,en);
 const cloudPhone=(op,values)=>api('/api/phone','POST',{op,...values});
 let deviceInfo={devices:[],drafts:[]}, deviceGrants={}, recentApps=[], taskRows=[], pendingTools=[];
 let snapshotNumber=0,deviceSnapshot;
-const storageKey=kind=>'ulemi.'+kind+'.'+phoneSpace;
+const storageKey=kind=>'ulemii.'+kind+'.'+phoneSpace;
 function storedValue(kind,defaultValue) {
   try {return JSON.parse(localStorage.getItem(storageKey(kind))) ?? defaultValue;}
   catch {return defaultValue;}
@@ -170,7 +170,7 @@ async function restoreWorkspace(){
   if(!historyRows)return;
   recentApps=storedValue('recent',[]);
   renderNavigation();
-  const sessionKey='ulemi.desk.'+phoneSpace;
+  const sessionKey='ulemii.desk.'+phoneSpace;
   let ids;
   try{ids=JSON.parse(sessionStorage.getItem(sessionKey));}catch{}
   if(!Array.isArray(ids)) ids=historyRows.filter(r=>r.intent==='answered').slice(0,4).reverse().map(r=>r.id);

@@ -69,7 +69,7 @@ documents([[t('等下一声钟响','Waiting for the next bell'),readingSample]],
   if(notes.length)list.append(btn(t('导出笔记','Export notes'),()=>showText(doc.title,notes.map(n=>[n.page+1,n.quote,n.thought].join('\n')).join('\n\n'))));
   for(const n of notes)list.append(h('section',null,btn(t('返回第 ','Page ')+(n.page+1)+t(' 页',''),()=>go(n.page)),
     n.quote?h('blockquote',null,n.quote):null,h('p',null,n.thought)));
-  window.ulemi?.setContext({title:doc.title,page:index+1,selected:[value]});
+  window.ulemii?.setContext({title:doc.title,page:index+1,selected:[value]});
   return [h('div',{className:'row'},search,btn(t('查找下一处','Find next'),find)),article,bar,jump,
     quote,field(t('摘录与想法','Reading note'),note),saveNote,list];
 });

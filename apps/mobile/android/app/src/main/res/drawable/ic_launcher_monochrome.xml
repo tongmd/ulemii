@@ -4,7 +4,7 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Single-color Ulemi bear face silhouette with evenOdd negative eyes and nose for Android 13+ themed icons -->
+    <!-- Single-color Ulemii bear face silhouette with evenOdd negative eyes and nose for Android 13+ themed icons -->
     <path
         android:fillColor="#FF000000"
         android:fillType="evenOdd"

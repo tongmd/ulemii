@@ -60,7 +60,7 @@ function render() {
     ai.disabled=true;
     const original=page.body;
     try {
-      const result=await window.ulemi.ai(t('为这页幻灯片精简正文，保留事实，只输出正文，使用短句和换行，不超过 500 字。','Rewrite this slide concisely. Retain facts and return only the body, under 500 characters.')+'\n'+page.title+'\n'+original);
+      const result=await window.ulemii.ai(t('为这页幻灯片精简正文，保留事实，只输出正文，使用短句和换行，不超过 500 字。','Rewrite this slide concisely. Retain facts and return only the body, under 500 characters.')+'\n'+page.title+'\n'+original);
       if(!ai.isConnected)return;
       const box=h('textarea',{rows:5,value:result.slice(0,2000),maxLength:2000});
       const proposal=h('article',null,field(t('建议稿','Suggestion'),box),h('div',{className:'actions'},
@@ -74,7 +74,7 @@ function render() {
   root.replaceChildren(h('div',{className:'row'},picker,btn(t('放映','Present'),present,'primary')),preview,
     h('section',null,actions,input('title',t('标题','Title'),120),input('body',t('正文','Body'),2000,5),
       h('small',null,t('每行用「- 」开头可生成项目列表。','Start each line with “- ” for a bulleted list.')),
-      window.ulemi?.ai && ai,input('notes',t('演讲备注','Speaker notes'),900,2)),
+      window.ulemii?.ai && ai,input('notes',t('演讲备注','Speaker notes'),900,2)),
     btn(t('复制整份讲稿','Export outline'),()=>showText(t('讲稿','Outline'),slides.map(s=>'# '+s.title+'\n\n'+s.body+(s.notes?'\n\n> '+s.notes:'')).join('\n\n---\n\n'))));
 }
 render();

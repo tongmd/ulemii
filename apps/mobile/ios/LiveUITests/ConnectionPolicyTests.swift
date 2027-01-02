@@ -3,7 +3,7 @@ import WebKit
 @testable import LiveUI
 
 final class ConnectionPolicyTests: XCTestCase {
-    private let connection = Connection(address: "https://liveui.example/liveui/", username: "user", password: "secret", realm: "Ulemi")
+    private let connection = Connection(address: "https://liveui.example/liveui/", username: "user", password: "secret", realm: "Ulemii")
     func testRejectsCleartextAndURLCredentials() {
         for address in ["http://liveui.example/liveui/", "https://" + "user:secret" + "@liveui.example/", "https://liveui.example/?token=secret", "https://liveui.example/#secret", "file:///tmp/index.html"] {
             XCTAssertNil(Connection.validURL(address))
@@ -17,7 +17,7 @@ final class ConnectionPolicyTests: XCTestCase {
         }
     }
     func testExactAuthenticationScopeAndSingleAttempt() {
-        func accepts(_ host: String = "liveui.example", _ port: Int = 443, _ scheme: String = "https", _ realm: String = "Ulemi", _ method: String = NSURLAuthenticationMethodHTTPBasic, _ failures: Int = 0) -> Bool {
+        func accepts(_ host: String = "liveui.example", _ port: Int = 443, _ scheme: String = "https", _ realm: String = "Ulemii", _ method: String = NSURLAuthenticationMethodHTTPBasic, _ failures: Int = 0) -> Bool {
             connection.accepts(host: host, port: port, protocolName: scheme, realm: realm, method: method, failures: failures)
         }
         XCTAssertTrue(accepts())
@@ -25,8 +25,8 @@ final class ConnectionPolicyTests: XCTestCase {
         XCTAssertFalse(accepts("liveui.example", 8443))
         XCTAssertFalse(accepts("liveui.example", 443, "http"))
         XCTAssertFalse(accepts("liveui.example", 443, "https", "other"))
-        XCTAssertFalse(accepts("liveui.example", 443, "https", "Ulemi", NSURLAuthenticationMethodServerTrust))
-        XCTAssertFalse(accepts("liveui.example", 443, "https", "Ulemi", NSURLAuthenticationMethodHTTPBasic, 1))
+        XCTAssertFalse(accepts("liveui.example", 443, "https", "Ulemii", NSURLAuthenticationMethodServerTrust))
+        XCTAssertFalse(accepts("liveui.example", 443, "https", "Ulemii", NSURLAuthenticationMethodHTTPBasic, 1))
     }
 }
 
@@ -51,10 +51,10 @@ final class OnboardingPolicyTests: XCTestCase {
         XCTAssertTrue(connection.isAppConnection)
         XCTAssertEqual(connection.url?.absoluteString, "https://app.ulemii.com/")
         XCTAssertTrue(connection.accepts(host: "app.ulemii.com", port: 443, protocolName: "https",
-                                         realm: "Ulemi", method: NSURLAuthenticationMethodHTTPBasic, failures: 0))
+                                         realm: "Ulemii", method: NSURLAuthenticationMethodHTTPBasic, failures: 0))
         XCTAssertFalse(connection.contains(URL(string: "https://ulemii.com/")!))
-        XCTAssertNil(Connection(address: "https://other.example/", username: "stone", password: "fixture", realm: "Ulemi").workspaceRequest)
-        XCTAssertFalse(Connection(address: Connection.defaultAddress, username: "other", password: "fixture", realm: "Ulemi").isAppConnection)
+        XCTAssertNil(Connection(address: "https://other.example/", username: "stone", password: "fixture", realm: "Ulemii").workspaceRequest)
+        XCTAssertFalse(Connection(address: Connection.defaultAddress, username: "other", password: "fixture", realm: "Ulemii").isAppConnection)
     }
     func testLanguageUsesPhoneRegionOrTimeZone() {
         for tag in ["yue", "zh-Hant", "en-HK", "en-CN"] {
@@ -115,7 +115,7 @@ final class WorkspacePresentationTests: XCTestCase {
     func testWorkspaceBootsWithDeviceLanguageAndUsesRealBackAction() async throws {
         let shell = try loadShell()
         for language in [RegionalLanguage.zh, .en] {
-            let connection = Connection(address: "https://fixture.invalid/", username: "fixture", password: "fixture", realm: "Ulemi")
+            let connection = Connection(address: "https://fixture.invalid/", username: "fixture", password: "fixture", realm: "Ulemii")
             let model = BrowserModel()
             model.connection = connection
             let config = BrowserView.configuration(language: language)
@@ -274,9 +274,9 @@ final class DeviceLoginTests: XCTestCase {
             XCTAssertTrue(MobileChallenge.isHex64(String(challenge)))
         }
         let code = String(repeating: "b", count: 64)
-        let good = "ulemi://signin?code=\(code)"
-        for bad in ["ulemi://signin?error=1", "ulemi://connect?code=\(code)", good + "&code=\(code)",
-                    good + "#fragment", "ulemi://signin?code=\(code.uppercased())", String(good.dropLast())] {
+        let good = "ulemii://signin?code=\(code)"
+        for bad in ["ulemii://signin?error=1", "ulemii://connect?code=\(code)", good + "&code=\(code)",
+                    good + "#fragment", "ulemii://signin?code=\(code.uppercased())", String(good.dropLast())] {
             XCTAssertThrowsError(try MobileChallenge.code(from: URL(string: bad)!))
         }
         let connected = try await LoginVerifier.exchange(URL(string: good)!, challenge: proof, session: session)

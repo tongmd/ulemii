@@ -4836,7 +4836,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
-name = "ulemi-android"
+name = "ulemii-android"
 version = "0.1.0"
 dependencies = [
  "axum",
@@ -4851,11 +4851,11 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
- "ulemi-server",
+ "ulemii-server",
 ]
 
 [[package]]
-name = "ulemi-core"
+name = "ulemii-core"
 version = "0.1.0"
 dependencies = [
  "json-patch",
@@ -4864,7 +4864,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "ulemi-server"
+name = "ulemii-server"
 version = "0.1.0"
 dependencies = [
  "aes-gcm 0.11.1",
@@ -4891,15 +4891,15 @@ dependencies = [
  "tokenizers 1.0.0",
  "tokio",
  "tower",
- "ulemi-core",
- "ulemi-store",
- "ulemi-tools",
+ "ulemii-core",
+ "ulemii-store",
+ "ulemii-tools",
  "uuid",
  "zeroize",
 ]
 
 [[package]]
-name = "ulemi-store"
+name = "ulemii-store"
 version = "0.1.0"
 dependencies = [
  "arc-swap",
@@ -4911,7 +4911,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "ulemi-tools"
+name = "ulemii-tools"
 version = "0.1.0"
 dependencies = [
  "reqwest",

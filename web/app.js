@@ -53,7 +53,7 @@ Object.assign(strings.en,{
   action:'App actions',unknown:'Unknown action',permissions:'Tools',selected:'Read selection',input:'Read field',checked:'Checked',unchecked:'Unchecked',dedup:'Deduplicate',filter:'Filter',map:'Format',count:'Count',sum:'Sum',analyze:'Analyze'
 });
 function regionalLanguage() {
-  const native = navigator.userAgent.match(/ UlemiLocale\/(zh|en)\b/);
+  const native = navigator.userAgent.match(/ UlemiiLocale\/(zh|en)\b/);
   if (native) return native[1];
   const tag = navigator.language || 'en';
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -61,7 +61,7 @@ function regionalLanguage() {
     /^Asia\/(Shanghai|Chongqing|Urumqi|Harbin|Hong_Kong|Macau|Taipei)$/.test(zone) ? 'zh' : 'en';
 }
 function preferredLanguage() {
-  const choice = localStorage.getItem('ulemi.language');
+  const choice = localStorage.getItem('ulemii.language');
   return choice === 'zh' || choice === 'en' ? choice : regionalLanguage();
 }
 let locale = preferredLanguage();
@@ -130,10 +130,10 @@ function notice(message, dismiss=false, passthrough=false) {
   banner.hidden = !message;
 }
 // Android's authenticated transport sends a port only to the top document.
-const android = navigator.userAgent.includes(' UlemiAndroid/');
+const android = navigator.userAgent.includes(' UlemiiAndroid/');
 let mobileRequest;
 if (android) window.addEventListener('message',event => {
-  if (event.data !== 'ulemi' || !event.ports.length || event.source || mobileRequest) return;
+  if (event.data !== 'ulemii' || !event.ports.length || event.source || mobileRequest) return;
   const port = event.ports[0], requests = new Map();
   let next = 0;
   port.onmessage = ({data}) => {
@@ -739,7 +739,7 @@ function renderGallery() {
     tile.draggable = true;
     tile.ondragstart = event => {
       tile.classList.add('dragging');
-      event.dataTransfer.setData('application/x-ulemi',String(index));
+      event.dataTransfer.setData('application/x-ulemii',String(index));
     };
     tile.ondragover = event => {
       if (!board.querySelector('.dragging')) return;
@@ -750,7 +750,7 @@ function renderGallery() {
     tile.ondragend = () => board.querySelectorAll('.drop-target,.dragging').forEach(el => el.classList.remove('drop-target','dragging'));
     tile.ondrop = safe(async event => {
       event.preventDefault();
-      const from = Number.parseInt(event.dataTransfer.getData('application/x-ulemi'),10);
+      const from = Number.parseInt(event.dataTransfer.getData('application/x-ulemii'),10);
       if (!items[from] || from === index || items[from].pinned !== app.pinned || !board.querySelector('.dragging')) return;
       try {
         await flag(items[from].id,'position',{other:app.id,from:gallery.offset+from,to:gallery.offset+index});
@@ -923,7 +923,7 @@ function frameFor(app,preview=false) {
     if (!await syncRecords(app) || views.get(app.id)!==app) return;
     const data={};
     for (const [key,item] of records.get(app.id)) if (key.startsWith('html.') && item?.key!=null) data[item.key]=item.value;
-    frame.contentWindow?.postMessage({bridge:'ulemi',action:'snapshot',data},'*');
+    frame.contentWindow?.postMessage({bridge:'ulemii',action:'snapshot',data},'*');
   });
   frame.setAttribute('sandbox','allow-scripts');
   frame.src = '/runtime/' + app.id + (preview ? '?preview=' : '?v=') + app.version;
@@ -1033,7 +1033,7 @@ function generate(data, edit) {
       if (handler) {
         Object.assign(edit,next);
         const activate=!result.validation.external && !result.validation.targetWrites &&
-          !/\b(?:ulemi|localStorage|sessionStorage)\b/.test(handler);
+          !/\b(?:ulemii|localStorage|sessionStorage)\b/.test(handler);
         if (!activate) ready();
         return {handler,activate};
       }
@@ -1049,7 +1049,7 @@ function generate(data, edit) {
 const turns = $('#desk-turns');
 function saveDesk() {
   const ids = [...turns.children].filter(turn => !turn.dataset.local).map(turn => turn.dataset.id).slice(-24);
-  if (phoneSpace) sessionStorage.setItem('ulemi.desk.'+phoneSpace,JSON.stringify(ids));
+  if (phoneSpace) sessionStorage.setItem('ulemii.desk.'+phoneSpace,JSON.stringify(ids));
   $('#desk').hidden = !turns.childElementCount;
   renderGallery();
 }
@@ -1465,7 +1465,7 @@ function showResult(node, result, live=false) {
 }
 const active = new Map(), latest = new Map(), waiting = new Map();
 const runPath = row => '/api/apps/'+row.app_id+'/runs/'+row.id;
-const seenKey = id => 'ulemi.read.'+id;
+const seenKey = id => 'ulemii.read.'+id;
 const running = id => [...active.values()].filter(row=>row.app_id===id);
 function markTile(tile,id) {
   const row = latest.get(id);
@@ -1717,7 +1717,7 @@ function applyRecord(app,key,value,previous) {
   if (value===undefined) store.delete(key); else store.set(key,value);
   if (app.planner || app.spec.mode==='a2ui') queueMicrotask(()=>refreshPlanner(app));
   if (key.startsWith('html.')) {
-    app.view.querySelector('iframe')?.contentWindow.postMessage({bridge:'ulemi',action:'storage',
+    app.view.querySelector('iframe')?.contentWindow.postMessage({bridge:'ulemii',action:'storage',
       key:value?.key ?? previous?.key,value:value?.value ?? null},'*');
   } else {
     const field=[...app.view.querySelectorAll('input[data-key],textarea[data-key]')].find(el=>el.dataset.key===key);
@@ -2249,10 +2249,10 @@ function localHandler(app,next,id) {
   const before=featureSource(app.spec,id)?.control,after=featureSource(next.spec,id)?.control;
   const attr=before?.matches('select,input')?'onchange':'onclick';
   const handler=after?.getAttribute(attr);
-  if (!handler || !before?.hasAttribute('data-ulemi-feature') || after.hasAttribute('data-ulemi-feature')) return;
+  if (!handler || !before?.hasAttribute('data-ulemii-feature') || after.hasAttribute('data-ulemii-feature')) return;
   const template=before.getRootNode().cloneNode(true);
   const patched=template.getElementById(id);
-  patched.removeAttribute('data-ulemi-feature');
+  patched.removeAttribute('data-ulemii-feature');
   patched.setAttribute(attr,handler);
   if (!template.isEqualNode(after.getRootNode())) return;
   if (JSON.stringify({...app.spec,html:null})!==JSON.stringify({...next.spec,html:null})) return;
@@ -2277,7 +2277,7 @@ function connectTools(app,port) {
       }
       if (action==='feature' || action==='unresolved') {
         const source=featureSource(app.spec,controlId);
-        const deferred=source?.control?.hasAttribute('data-ulemi-feature');
+        const deferred=source?.control?.hasAttribute('data-ulemii-feature');
         if (!source || (!source.dynamic && deferred!==(action==='feature'))) return fail(t('canceled'));
         const version=app.version;
         const build=async()=>{
@@ -2343,7 +2343,7 @@ function connectTools(app,port) {
 }
 window.addEventListener('message',async event => {
   const message=event.data;
-  if (event.origin!=='null'||message?.bridge!=='ulemi') return;
+  if (event.origin!=='null'||message?.bridge!=='ulemii') return;
   const app=[...views.values()].find(a=>a.view.querySelector('iframe')?.contentWindow===event.source);
   if (!app) return;
   if (message.action==='tools' && event.ports[0]) return connectTools(app,event.ports[0]);
@@ -2354,8 +2354,8 @@ window.addEventListener('message',async event => {
   if (message.action==='experiment' && app===current && !document.hidden) {
     try {
       const result=await runExperiment(message.input);
-      event.source.postMessage({bridge:'ulemi',id:message.id,result},'*');
-    } catch(e){event.source.postMessage({bridge:'ulemi',id:message.id,error:e.message},'*');}
+      event.source.postMessage({bridge:'ulemii',id:message.id,result},'*');
+    } catch(e){event.source.postMessage({bridge:'ulemii',id:message.id,error:e.message},'*');}
     return;
   }
   if (message.action==='context') {
@@ -2374,9 +2374,9 @@ window.addEventListener('message',async event => {
       if (app!==current || document.hidden) throw new Error(t('canceled'));
       const result = message.action==='run' ? await runAction(message.name,message.context,true)
         : await confirmAction(String(message.prompt),message.context);
-      event.source.postMessage({bridge:'ulemi',id:message.id,result},'*');
+      event.source.postMessage({bridge:'ulemii',id:message.id,result},'*');
     } catch (error) {
-      event.source.postMessage({bridge:'ulemi',id:message.id,error:error.message},'*');
+      event.source.postMessage({bridge:'ulemii',id:message.id,error:error.message},'*');
     }
   }
 });
@@ -3133,16 +3133,16 @@ function followRegion() {
 }
 window.addEventListener('languagechange',followRegion);
 window.addEventListener('pageshow',event=>{ if (event.persisted) void refreshAssistant(); followRegion(); });
-window.addEventListener('storage',event=>{if (event.key === 'ulemi.language') followRegion();});
+window.addEventListener('storage',event=>{if (event.key === 'ulemii.language') followRegion();});
 document.addEventListener('visibilitychange',()=>{if (!document.hidden) { followRegion(); void refreshAssistant(); }});
 $('#language').onclick = () => {
-  const selected = localStorage.getItem('ulemi.language') || 'auto';
+  const selected = localStorage.getItem('ulemii.language') || 'auto';
   const choices = {auto:t('automatic'),zh:'中文',en:'English'};
   drawer('language').append(actionGroup(...Object.entries(choices).map(([value,label]) => {
     const active = value === selected;
     const option = button(label,active?'primary':'quiet',()=>{
-      if (value === 'auto') localStorage.removeItem('ulemi.language');
-      else localStorage.setItem('ulemi.language',value);
+      if (value === 'auto') localStorage.removeItem('ulemii.language');
+      else localStorage.setItem('ulemii.language',value);
       $('#drawer').close();
       followRegion();
     });
@@ -3219,23 +3219,23 @@ if (nativePhone) {
   $('#logout').onclick=safe(()=>phoneRequest('signOut'));
 } else if (android) {
   $('#logout').hidden = false;
-  $('#logout').onclick = () => { location.href = 'ulemi://logout'; };
-} else if (!navigator.userAgent.includes('UlemiMobile/')) {
+  $('#logout').onclick = () => { location.href = 'ulemii://logout'; };
+} else if (!navigator.userAgent.includes('UlemiiMobile/')) {
   fetch('/auth/options').then(r => r.ok && r.json()).then(info => {
     if (!info?.signed_in) return;
     $('#logout').hidden = false;
     $('#logout').onclick = safe(async () => {
       const response = await fetch('/auth/logout',{method:'POST'});
       if (!response.ok) throw new Error(t('failed'));
-      if(phoneSpace)sessionStorage.removeItem('ulemi.desk.'+phoneSpace);
-      localStorage.setItem('ulemi.logout',String(Date.now()));
+      if(phoneSpace)sessionStorage.removeItem('ulemii.desk.'+phoneSpace);
+      localStorage.setItem('ulemii.logout',String(Date.now()));
       location.replace('/login');
     });
   }).catch(() => {});
   window.addEventListener('storage',event => {
-    if (event.key === 'ulemi.logout') {
+    if (event.key === 'ulemii.logout') {
       acceptRename(++renameRequest,'');
-      if(phoneSpace)sessionStorage.removeItem('ulemi.desk.'+phoneSpace);
+      if(phoneSpace)sessionStorage.removeItem('ulemii.desk.'+phoneSpace);
       location.replace('/login');
     }
   });

@@ -4,9 +4,9 @@
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:centerColor="@color/ulemi_bg_mid"
-                android:endColor="@color/ulemi_bg_bottom"
-                android:startColor="@color/ulemi_bg_top"
+                android:centerColor="@color/ulemii_bg_mid"
+                android:endColor="@color/ulemii_bg_bottom"
+                android:startColor="@color/ulemii_bg_top"
                 android:type="linear" />
         </shape>
     </item>
@@ -17,7 +17,7 @@
                 android:centerY="0.2"
                 android:endColor="#00FFFDF8"
                 android:gradientRadius="280dp"
-                android:startColor="@color/ulemi_mist_highlight"
+                android:startColor="@color/ulemii_mist_highlight"
                 android:type="radial" />
         </shape>
     </item>

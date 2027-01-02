@@ -4,9 +4,9 @@ const query = new URLSearchParams(location.search);
 const device = query.get('device') === '1';
 const next = query.get('next') || '';
 const destination = device ? '/login?device=1' : /^\/(?:mini\/[\w.-]{1,96}\/|auth\/link\/[a-f0-9]{64})$/.test(next) ? next : '/';
-const selected = localStorage.getItem('ulemi.language');
+const selected = localStorage.getItem('ulemii.language');
 function regionalLanguage() {
-  const native = navigator.userAgent.match(/ UlemiLocale\/(zh|en)\b/);
+  const native = navigator.userAgent.match(/ UlemiiLocale\/(zh|en)\b/);
   if (native) return native[1];
   const tag = navigator.language || 'en';
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -19,7 +19,7 @@ document.documentElement.lang = zh ? 'zh-CN' : 'en';
 el('password').placeholder = t('输入工作区密码','Enter workspace password');
 if (!zh) for (const node of document.querySelectorAll('[data-en]')) node.textContent = node.dataset.en;
 el('language').onclick = () => {
-  localStorage.setItem('ulemi.language',zh ? 'en' : 'zh');
+  localStorage.setItem('ulemii.language',zh ? 'en' : 'zh');
   location.reload();
 };
 function notice(text = '') {
@@ -82,7 +82,7 @@ el('forgot').onclick = () => credentials('reset');
 el('back-login').onclick = () => credentials('login');
 el('change').onclick = () => credentials(mode);
 function signedIn() {
-  sessionStorage.removeItem('ulemi.desk');
+  sessionStorage.removeItem('ulemii.desk');
   location.replace(destination);
 }
 action('email-form','submit',async () => {
@@ -113,7 +113,7 @@ action('verify-form','submit',async () => {
 action('password-form','submit',async () => {
   await post('owner',{password:el('password').value});
   el('password').value = '';
-  sessionStorage.removeItem('ulemi.desk');
+  sessionStorage.removeItem('ulemii.desk');
   location.replace(destination);
 });
 let expiry;

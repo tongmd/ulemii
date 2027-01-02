@@ -48,7 +48,7 @@ struct DeviceObservation: Codable, Equatable {
 }
 
 struct DeviceObservationEnvelope: Encodable {
-    let format = "ulemi-device-observations-v1"
+    let format = "ulemii-device-observations-v1"
     let platform = "iOS"
     let createdAt: Date
     var transferID = UUID()
@@ -81,7 +81,7 @@ enum DeviceWorkspaceTransfer {
         return """
         (() => {
           const [text, requestID] = \(json);
-          const receipts = window.__ulemiDeviceObservationReceipts ||= Object.create(null);
+          const receipts = window.__ulemiiDeviceObservationReceipts ||= Object.create(null);
           if (receipts[requestID]?.ok || receipts[requestID]?.pending) return receipts[requestID];
           const visible = node => node && node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden' && getComputedStyle(node).display !== 'none';
           const input = document.querySelector('textarea#goal');

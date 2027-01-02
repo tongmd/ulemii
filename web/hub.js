@@ -1,6 +1,6 @@
 'use strict';
 
-const launcherAndroid=navigator.userAgent.includes(' UlemiAndroid/3');
+const launcherAndroid=navigator.userAgent.includes(' UlemiiAndroid/3');
 let pinHelpFor, installEvent;
 window.addEventListener('beforeinstallprompt',event=>{
   if (!location.pathname.startsWith('/mini/')) return;
@@ -70,7 +70,7 @@ function pinRow(app) {
   const pin=button(bilingual('添加到主屏幕','Add to home screen'),'primary',async()=>{
     if (!active()) {feedback.textContent=t('changed');return;}
     if (launcherAndroid) {
-      location.href='ulemi://pin?'+new URLSearchParams({id:app.id,title,icon:data}).toString().replaceAll('+','%20');
+      location.href='ulemii://pin?'+new URLSearchParams({id:app.id,title,icon:data}).toString().replaceAll('+','%20');
       return;
     }
     if (android) {
@@ -188,7 +188,7 @@ async function handleMedia(event,app) {
   const {action,id,blob}=event.data;
   if (activeCapture || $('#drawer').open) return;
   let answered=false;
-  const reply=(result,error)=>{if (!answered) event.source.postMessage({bridge:'ulemi',id,result,error},'*');answered=true;};
+  const reply=(result,error)=>{if (!answered) event.source.postMessage({bridge:'ulemii',id,result,error},'*');answered=true;};
   const video=action==='exportVideo';
   if (video && (!(blob instanceof Blob) || !/^video\/(mp4|webm)(;|$)/i.test(blob.type) || blob.size>64*1024*1024)) return;
   const body=drawer(app.spec.title);
@@ -198,7 +198,7 @@ async function handleMedia(event,app) {
   const start=button(video?bilingual('保存视频','Save video'):bilingual('开始录屏','Record screen'),'primary',async()=>{
     if (current!==app) return dialog.close();
     if (video) {
-      saveFile(blob,'ulemi.'+(blob.type.startsWith('video/mp4')?'mp4':'webm'));
+      saveFile(blob,'ulemii.'+(blob.type.startsWith('video/mp4')?'mp4':'webm'));
       return dialog.close();
     }
     start.disabled=true;
@@ -497,7 +497,7 @@ function initGallery() {
   };
   $('#gallery-apply').onclick=safe(()=>galleryUpdate(archived?'restore':'archive',[...gallery.selected.values()]));
   if (window.BroadcastChannel) {
-    gallery.channel=new BroadcastChannel('ulemi-gallery');
+    gallery.channel=new BroadcastChannel('ulemii-gallery');
     gallery.channel.onmessage=safe(({data})=>galleryChange(data,true));
   }
 }

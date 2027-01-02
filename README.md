@@ -45,32 +45,32 @@ A booking agent offers the lowest fare. A shop offers a discount. Another assist
 
 > Please quote the total monthly cost, including fees, and tell me how long the rate lasts. Please leave my plan unchanged.
 
-The [system prompt](crates/ulemi-server/src/api/prompts.rs) puts your interests first across chat, app generation and app actions. It asks Ulemii to challenge a recommendation when the evidence calls for it, respect your decision and distinguish a proposal from a completed action.
+The [system prompt](crates/ulemii-server/src/api/prompts.rs) puts your interests first across chat, app generation and app actions. It asks Ulemii to challenge a recommendation when the evidence calls for it, respect your decision and distinguish a proposal from a completed action.
 
 ## Features
 
 | | What you can do |
 | --- | --- |
-| [Chat](crates/ulemi-server/src/api/desk.rs) | Ask a question, check another agent’s work or get live interactive components in the conversation—sliders, draft switchers, charts, comparison tables, timelines, route maps, timers and checklists. |
-| [Memory](crates/ulemi-server/src/api/memory.rs) | Model what matters to you across mail follow-ups, business margins and terms, schedules and everyday savings. Review any preference, correct it, forget it or pause learning. |
+| [Chat](crates/ulemii-server/src/api/desk.rs) | Ask a question, check another agent’s work or get live interactive components in the conversation—sliders, draft switchers, charts, comparison tables, timelines, route maps, timers and checklists. |
+| [Memory](crates/ulemii-server/src/api/memory.rs) | Model what matters to you across mail follow-ups, business margins and terms, schedules and everyday savings. Review any preference, correct it, forget it or pause learning. |
 | [Mini apps](web/library/) | Open a packing list, plan a trip or track new papers. Pin a favorite to your home screen. |
-| [Custom apps](crates/ulemi-server/src/api/versions.rs) | Describe a tool, try it and ask for changes. Ulemii quietly polishes frequently used tools around your habits in the background and lets you restore an earlier version while keeping your records. |
-| [Connections](crates/ulemi-server/src/api/connections.rs) | Connect Drive, Calendar, GitHub or signed-in phone apps via [multiDrive](crates/ulemi-server/src/api/multidrive.rs). Chat and apps share the connections you authorize. |
-| [Permissions](crates/ulemi-server/src/api/grants.rs) | Review proposed changes, remember a permission within its scope and revoke it later. |
-| [Tasks](crates/ulemi-server/src/api/schedules.rs) | Set a schedule for Paper watch. It sends your keywords to Crossref and tracks results it has seen. |
+| [Custom apps](crates/ulemii-server/src/api/versions.rs) | Describe a tool, try it and ask for changes. Ulemii quietly polishes frequently used tools around your habits in the background and lets you restore an earlier version while keeping your records. |
+| [Connections](crates/ulemii-server/src/api/connections.rs) | Connect Drive, Calendar, GitHub or signed-in phone apps via [multiDrive](crates/ulemii-server/src/api/multidrive.rs). Chat and apps share the connections you authorize. |
+| [Permissions](crates/ulemii-server/src/api/grants.rs) | Review proposed changes, remember a permission within its scope and revoke it later. |
+| [Tasks](crates/ulemii-server/src/api/schedules.rs) | Set a schedule for Paper watch. It sends your keywords to Crossref and tracks results it has seen. |
 | [Mobile](apps/mobile/) | Dictate a request, unlock a saved session with biometrics or review a message draft on your phone. |
 
 ## Supported models
 
 Ulemii runs a Rust server with an embedded web interface. The built-in packing list works without a model. For chat and app generation, use a model that supports tool calls and structured JSON output.
 
-| [Model configuration](crates/ulemi-server/src/api/agent.rs) | API used |
+| [Model configuration](crates/ulemii-server/src/api/agent.rs) | API used |
 | --- | --- |
-| [On-device Gemma 4](crates/ulemi-server/src/api/edge.rs) | Bundled `Gemma 4 E2B` multimodal runtime (`LiteRT-LM` in Android APK + quantized Gemma GGUF on desktop) powering direct 16 kHz audio input, multi-scenario proactive anticipation across mail follow-ups, business operations, schedules and money-saving comparisons, automatic app-operation preference recall, interactive companion bear dynamics, real-time keystroke prediction, millisecond everyday high-EQ replies and proactive refusal reframing |
-| [ChatGPT account](crates/ulemi-server/src/api/chatgpt.rs) | Direct OpenAI OAuth sign-in powering chat, Ultra-Fast Tier instant app generation, schedules and parallel phone virtual screens |
-| [Antigravity account](crates/ulemi-server/src/api/agy.rs) | Direct Google Antigravity OAuth sign-in (Gemini and Claude models) powering chat, Ultra-Fast Tier instant app generation, schedules and multimodal phone virtual screens |
+| [On-device Gemma 4](crates/ulemii-server/src/api/edge.rs) | Bundled `Gemma 4 E2B` multimodal runtime (`LiteRT-LM` in Android APK + quantized Gemma GGUF on desktop) powering direct 16 kHz audio input, multi-scenario proactive anticipation across mail follow-ups, business operations, schedules and money-saving comparisons, automatic app-operation preference recall, interactive companion bear dynamics, real-time keystroke prediction, millisecond everyday high-EQ replies and proactive refusal reframing |
+| [ChatGPT account](crates/ulemii-server/src/api/chatgpt.rs) | Direct OpenAI OAuth sign-in powering chat, Ultra-Fast Tier instant app generation, schedules and parallel phone virtual screens |
+| [Antigravity account](crates/ulemii-server/src/api/agy.rs) | Direct Google Antigravity OAuth sign-in (Gemini and Claude models) powering chat, Ultra-Fast Tier instant app generation, schedules and multimodal phone virtual screens |
 | Server default | Responses for tool calls and Chat Completions for app generation |
-| [Custom provider](crates/ulemi-server/src/api/provider.rs) | An OpenAI-compatible HTTPS endpoint using either Responses or Chat Completions |
+| [Custom provider](crates/ulemii-server/src/api/provider.rs) | An OpenAI-compatible HTTPS endpoint using either Responses or Chat Completions |
 
 The model provider receives your request and relevant context, which can include app content and connected tool results. Keep API keys on the server.
 
@@ -94,7 +94,7 @@ The local workspace opens at [127.0.0.1:19620](http://127.0.0.1:19620/). Data st
 git clone https://github.com/tongmd/ulemii.git
 cd ulemii
 mkdir -p "$HOME/.local/share/ulemii"
-cargo run --locked --release --bin ulemi -- serve \
+cargo run --locked --release --bin ulemii -- serve \
   --db "$HOME/.local/share/ulemii/workspace.redb"
 ```
 
@@ -118,16 +118,16 @@ Alternatively, stop the server and set environment variables for an OpenAI-compa
 ```sh
 export OPENAI_API_KEY='your-api-key'
 export OPENAI_BASE_URL='https://api.openai.com/v1'
-export ULEMI_MODEL='your-model-id'
+export ULEMII_MODEL='your-model-id'
 ```
 
 Generated HTML apps use browser checks. With Node.js and npm installed, set up Playwright and restart the server from the repository root.
 
 ```sh
-npm install --prefix "$HOME/.ulemi/browser" playwright@1.59.1
-export NODE_PATH="$HOME/.ulemi/browser/node_modules"
+npm install --prefix "$HOME/.ulemii/browser" playwright@1.59.1
+export NODE_PATH="$HOME/.ulemii/browser/node_modules"
 "$NODE_PATH/.bin/playwright" install chromium --only-shell
-./target/release/ulemi serve --db "$HOME/.local/share/ulemii/workspace.redb"
+./target/release/ulemii serve --db "$HOME/.local/share/ulemii/workspace.redb"
 ```
 
 ### Build your own app
@@ -161,17 +161,17 @@ Open the app, toggle the bag, then ask for a change in the same app.
 
 A question can end with an answer, a table or an interactive checklist in chat. When you ask for a reusable app, the server creates a versioned definition. An app can use a component tree with named actions or sandboxed HTML, CSS and JavaScript. For example, Trip Packing runs a fixed action, while **Research Card Workbench** can ask a model to extract findings from a paper.
 
-The server checks generated interactions in an isolated browser and can ask the model to repair a failed check. Validation uses simulated tool results. Set `ULEMI_BROWSER_CHECKS=required` to require browser validation for every new, revised or restored app.
+The server checks generated interactions in an isolated browser and can ask the model to repair a failed check. Validation uses simulated tool results. Set `ULEMII_BROWSER_CHECKS=required` to require browser validation for every new, revised or restored app.
 
 **Manage** lets you inspect versions and restore an earlier definition. Your notes and records keep their current values. Review schedules after a revision because they refer to an approved version.
 
 | Area | Source |
 | --- | --- |
-| App definitions, validation and built-in examples | [ulemi-core](crates/ulemi-core/src/lib.rs) |
-| HTTP routes, generation and version history | [Server](crates/ulemi-server/src/api.rs), [version checks](crates/ulemi-server/src/api/versions.rs) |
-| Storage and tools | [ulemi-store](crates/ulemi-store/src/lib.rs), [ulemi-tools](crates/ulemi-tools/src/lib.rs) |
+| App definitions, validation and built-in examples | [ulemii-core](crates/ulemii-core/src/lib.rs) |
+| HTTP routes, generation and version history | [Server](crates/ulemii-server/src/api.rs), [version checks](crates/ulemii-server/src/api/versions.rs) |
+| Storage and tools | [ulemii-store](crates/ulemii-store/src/lib.rs), [ulemii-tools](crates/ulemii-tools/src/lib.rs) |
 | Web workspace, app bridge and templates | [Web UI](web/), [runtime](web/runtime.js), [mini apps](web/library/) |
-| Memory, permissions and scheduled actions | [Memory](crates/ulemi-server/src/api/memory.rs), [grants](crates/ulemi-server/src/api/grants.rs), [schedules](crates/ulemi-server/src/api/schedules.rs) |
+| Memory, permissions and scheduled actions | [Memory](crates/ulemii-server/src/api/memory.rs), [grants](crates/ulemii-server/src/api/grants.rs), [schedules](crates/ulemii-server/src/api/schedules.rs) |
 
 </details>
 
@@ -200,25 +200,25 @@ The second request returns `202 Accepted` with `job_id` and `app_id`. Check `GET
 | `GET /api/jobs/{job_id}/events` | Stream generation progress using server-sent events. |
 | `GET /api/apps/{id}/notes` | Read saved notes, including the unpacked items. |
 
-See the [route definitions](crates/ulemi-server/src/api.rs) for the complete API.
+See the [route definitions](crates/ulemii-server/src/api.rs) for the complete API.
 
 </details>
 
 <details>
 <summary><strong>Host a workspace and configure sign-in</strong></summary>
 
-Keep the server on loopback behind an HTTPS reverse proxy. Set `ULEMI_TOKEN` to a strong, private workspace password. The server requires it when listening on a non-loopback address or enabling public sign-in. The token also grants API access to the owner workspace through `Authorization: Bearer <token>`.
+Keep the server on loopback behind an HTTPS reverse proxy. Set `ULEMII_TOKEN` to a strong, private workspace password. The server requires it when listening on a non-loopback address or enabling public sign-in. The token also grants API access to the owner workspace through `Authorization: Bearer <token>`.
 
-Set `ULEMI_PUBLIC_ORIGIN` to your exact HTTPS origin, such as `https://app.example.com`, without a trailing slash. Forward the original `Origin`, `Authorization` and cookies. Preserve redirects and `Set-Cookie`. Have the proxy replace `X-Real-IP` with the client address.
+Set `ULEMII_PUBLIC_ORIGIN` to your exact HTTPS origin, such as `https://app.example.com`, without a trailing slash. Forward the original `Origin`, `Authorization` and cookies. Preserve redirects and `Set-Cookie`. Have the proxy replace `X-Real-IP` with the client address.
 
-**Choose who can register before enabling a sign-in provider.** Set `ULEMI_REGISTRATION_EMAIL` to one email address to restrict new registrations. Configure the mailer so that address can register and set a password. Existing accounts can still sign in. Leaving the variable unset allows new accounts through configured providers. `ULEMI_SIGNIN_EMAILS` limits email sign-in separately.
+**Choose who can register before enabling a sign-in provider.** Set `ULEMII_REGISTRATION_EMAIL` to one email address to restrict new registrations. Configure the mailer so that address can register and set a password. Existing accounts can still sign in. Leaving the variable unset allows new accounts through configured providers. `ULEMII_SIGNIN_EMAILS` limits email sign-in separately.
 
 | Provider | Server settings | Callback path |
 | --- | --- | --- |
-| Email | `ULEMI_MAILER` is the absolute path to an executable that reads one JSON line with `to` and `code` from stdin and exits with status 0 on success. | Enter the code on the requesting device. |
-| Google sign-in | `ULEMI_GOOGLE_CLIENT_ID`, `ULEMI_GOOGLE_CLIENT_SECRET` | `/auth/google/callback` |
-| Google tools | `ULEMI_GOOGLE_AGENT_CLIENT_ID`, `ULEMI_GOOGLE_AGENT_CLIENT_SECRET` | `/auth/google/callback` |
-| GitHub | `ULEMI_GITHUB_CLIENT_ID`, `ULEMI_GITHUB_CLIENT_SECRET` | `/auth/github/callback` |
+| Email | `ULEMII_MAILER` is the absolute path to an executable that reads one JSON line with `to` and `code` from stdin and exits with status 0 on success. | Enter the code on the requesting device. |
+| Google sign-in | `ULEMII_GOOGLE_CLIENT_ID`, `ULEMII_GOOGLE_CLIENT_SECRET` | `/auth/google/callback` |
+| Google tools | `ULEMII_GOOGLE_AGENT_CLIENT_ID`, `ULEMII_GOOGLE_AGENT_CLIENT_SECRET` | `/auth/google/callback` |
+| GitHub | `ULEMII_GITHUB_CLIENT_ID`, `ULEMII_GITHUB_CLIENT_SECRET` | `/auth/github/callback` |
 
 Register the full callback URL with each provider. Google sign-in and Google tools require distinct Web OAuth clients when both are enabled. To add a sign-in method to an email workspace, open **Connections → Sign-in methods** and verify the workspace password. Accounts with matching email addresses stay separate until explicitly linked.
 
@@ -251,8 +251,8 @@ From the repository root, use the [Rust CI checks](.github/workflows/ci.yml) and
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-cargo build --locked --release --bin ulemi
-ULEMI_BIN="$PWD/target/release/ulemi" node --test crates/ulemi-server/tests/workbench.cjs
+cargo build --locked --release --bin ulemii
+ULEMII_BIN="$PWD/target/release/ulemii" node --test crates/ulemii-server/tests/workbench.cjs
 ```
 
 [Mobile CI](.github/workflows/mobile.yml) also builds Android and runs the iOS simulator tests.

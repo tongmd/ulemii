@@ -37,13 +37,13 @@ function edit(row){
 }
 const running=new Set();
 async function draft(row) {
-  if(!window.ulemi?.ai||running.has(row.id)||!ready(row))return;
+  if(!window.ulemii?.ai||running.has(row.id)||!ready(row))return;
   const summary=()=>JSON.stringify({title:row.title,role:row.owner,brief:row.brief,
     inputs:row.requires.map(id=>{const item=taskBy(id);return [item.title,item.report.slice(0,700)];}).slice(0,12)});
   const input=summary(),prior=row.report;
   running.add(row.id);render();
   try{
-    const text=await window.ulemi.ai(t('按任务要求和上游成果撰写可审阅的简短结果。只提供草稿，不能声称执行了外部操作。','Draft a concise deliverable based on the brief and input results. Do not claim any external action.')+'\n'+input);
+    const text=await window.ulemii.ai(t('按任务要求和上游成果撰写可审阅的简短结果。只提供草稿，不能声称执行了外部操作。','Draft a concise deliverable based on the brief and input results. Do not claim any external action.')+'\n'+input);
     if(!ready(row)||summary()!==input||row.report!==prior||row.done)return showText(t('任务已更改，保留草稿供参考','Task changed. Copy the draft if needed.'),text);
     row.report=text.slice(0,2600);save();
   }catch(e){notify(e.message);}
@@ -63,7 +63,7 @@ function card(row){
     row.brief&&h('p',null,row.brief),row.requires.length>0&&h('small',null,t('依赖 ','Requires ')+row.requires.map(id=>taskBy(id).title).join(', ')),
     row.report&&h('details',null,h('summary',null,t('查看结果','View result')),h('p',null,row.report)),
     locked?h('p',null,t('正在起草…','Drafting…')):h('div',{className:'actions'},btn(t('编辑','Edit'),()=>edit(row)),
-      !row.done&&!row.report&&ready(row)&&window.ulemi?.ai&&btn(t('助手起草','Draft'),()=>draft(row)),ready(row)&&toggle,remove));
+      !row.done&&!row.report&&ready(row)&&window.ulemii?.ai&&btn(t('助手起草','Draft'),()=>draft(row)),ready(row)&&toggle,remove));
 }
 function render(){
   const groups=[[],[],[]];

@@ -50,7 +50,7 @@ source.ontimeupdate=()=>{
 const capture=btn(t('开始录屏','Record screen'),async()=>{
   capture.disabled=file.disabled=true;
   try{
-    const blob=await window.ulemi.capture();
+    const blob=await window.ulemii.capture();
     if(!blob?.size)throw Error(t('没有录制内容','Recording is empty'));
     load(blob,t('屏幕录制 ','Screen recording ')+new Date().toLocaleTimeString());
   }catch(e){notify(e.message);}finally{capture.disabled=file.disabled=false;}
@@ -109,8 +109,8 @@ const render=btn(t('生成片段','Render clip'),async()=>{
     outURL=URL.createObjectURL(blob);
     result.replaceChildren(h('h2',null,t('成片','Clip')+'  '+(blob.size/1048576).toFixed(2)+' MiB'),
       h('video',{src:outURL,controls:true,playsInline:true}),
-      window.ulemi?.videoExport ? btn(t('导出视频','Export video'),()=>{
-        parent.postMessage({bridge:'ulemi',action:'exportVideo',blob},'*');
+      window.ulemii?.videoExport ? btn(t('导出视频','Export video'),()=>{
+        parent.postMessage({bridge:'ulemii',action:'exportVideo',blob},'*');
       },'primary') : h('small',null,t('在电脑浏览器打开工作区可下载成片。','Open your workspace in a desktop browser to download a rendered clip.')));
     result.hidden=false;
   }catch(e){notify(e.message);}
@@ -128,5 +128,5 @@ const mark=(label,input)=>btn(label,()=>{input.value=seconds(source.currentTime)
 tools.append(source,h('div',{className:'row'},field(t('起点（秒）','Start (s)'),start),field(t('终点（秒）','End (s)'),end)),
   h('div',{className:'actions'},mark(t('当前位置设为起点','Mark in'),start),mark(t('设为终点','Mark out'),end)),
   h('div',{className:'actions'},preview,render,cancel),progress);
-root.append(h('section',null,field(t('视频文件','Video file'),file),window.ulemi?.capture&&capture,status,
+root.append(h('section',null,field(t('视频文件','Video file'),file),window.ulemii?.capture&&capture,status,
   h('small',null,t('工作区只保存剪辑时间和文件名。素材与成片仅在当前页面，关闭前请导出。生成期间请保持窗口可见。','Your workspace saves the filename and cut times. Keep this window visible while rendering. Export before closing.'))),tools,result);

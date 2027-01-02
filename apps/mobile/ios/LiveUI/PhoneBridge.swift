@@ -115,7 +115,7 @@ private enum PhoneAccess {
 final class PhoneBridge: NSObject, WKScriptMessageHandlerWithReply, WKScriptMessageHandler, @preconcurrency MFMessageComposeViewControllerDelegate {
     private let model: BrowserModel
     private let connection: Connection
-    private let gestureWorld = WKContentWorld.world(name: "ulemi.trusted-input")
+    private let gestureWorld = WKContentWorld.world(name: "ulemii.trusted-input")
     private var gesture: ContinuousClock.Instant?
     private var voiceTap: ContinuousClock.Instant?
     private var dictation: PhoneDictation?
@@ -131,13 +131,13 @@ final class PhoneBridge: NSObject, WKScriptMessageHandlerWithReply, WKScriptMess
 
     func install(on config: WKWebViewConfiguration) {
         let controller = config.userContentController
-        controller.addScriptMessageHandler(self, contentWorld: .page, name: "ulemiPhone")
+        controller.addScriptMessageHandler(self, contentWorld: .page, name: "ulemiiPhone")
         // The page world cannot post into this private world. Scripted clicks
         // and taps inside generated apps never arm a permission request.
-        controller.add(self, contentWorld: gestureWorld, name: "ulemiTap")
+        controller.add(self, contentWorld: gestureWorld, name: "ulemiiTap")
         let script = """
         addEventListener('click', event => {
-          if (event.isTrusted) webkit.messageHandlers.ulemiTap.postMessage(
+          if (event.isTrusted) webkit.messageHandlers.ulemiiTap.postMessage(
             event.target?.closest?.('[data-dictate]') ? 'dictate' : null)
         }, {capture:true,passive:true})
         """
@@ -167,7 +167,7 @@ final class PhoneBridge: NSObject, WKScriptMessageHandlerWithReply, WKScriptMess
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "ulemiTap", accepts(message) else { return }
+        guard message.name == "ulemiiTap", accepts(message) else { return }
         let mic = message.body as? String == "dictate"
         voiceTap = mic ? .now : nil
         gesture = mic ? nil : .now
@@ -175,7 +175,7 @@ final class PhoneBridge: NSObject, WKScriptMessageHandlerWithReply, WKScriptMess
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
-        guard message.name == "ulemiPhone", let body = message.body as? [String: Any],
+        guard message.name == "ulemiiPhone", let body = message.body as? [String: Any],
               let id = PhonePolicy.requestID(body["id"]), let action = body["action"] as? String,
               let args = body["args"] as? [String: Any], accepts(message, statusOnly: action == "status")
         else { replyHandler(nil, "Unavailable"); return }
@@ -252,8 +252,8 @@ final class PhoneBridge: NSObject, WKScriptMessageHandlerWithReply, WKScriptMess
             guard path.hasPrefix("/auth/link/"), let target = PhonePolicy.externalLink(path),
                   let url = URL(string: target.absoluteString + "?mobile=1") else { throw PhoneIssue.badRequest }
             let callback = try await SystemAuthSession().open(url)
-            if callback.absoluteString == "ulemi://connect?error=1" { return ["cancelled": true] }
-            guard callback.absoluteString.range(of: #"\Aulemi://connect\?code=[a-f0-9]{64}\z"#, options: .regularExpression) != nil
+            if callback.absoluteString == "ulemii://connect?error=1" { return ["cancelled": true] }
+            guard callback.absoluteString.range(of: #"\Aulemii://connect\?code=[a-f0-9]{64}\z"#, options: .regularExpression) != nil
             else { throw PhoneIssue.badRequest }
             return ["code": String(callback.absoluteString.suffix(64))]
         case "connect":

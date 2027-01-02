@@ -68,6 +68,6 @@ function draw() {
   const exportCards = () => showText(t('卡片备份','Card backup'),deck.cards.map(c=>[c.q,c.a].map(text=>text.replace(/[\t\r\n]+/g,' ')).join('\t')).join('\n'));
   root.replaceChildren(h('div',{className:'row'},summary.map(v=>h('small',null,v))),question,editor,
     btn(t('导出问答','Export questions'),exportCards));
-  window.ulemi?.setContext({selected:shown?[shown.q]:[],progress:summary});
+  window.ulemii?.setContext({selected:shown?[shown.q]:[],progress:summary});
 }
 draw();

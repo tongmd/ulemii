@@ -57,14 +57,14 @@ documents([[t('从问题到证据','From a question to evidence'),outlineSample]
     more(); return ul;
   }
   const excerpt = [focus.text || doc.title,...focus.children.map(n=>n.text)].join('\n').slice(0,3000);
-  window.ulemi?.setContext({title:doc.title,selected:[excerpt]});
+  window.ulemii?.setContext({title:doc.title,selected:[excerpt]});
   const article = h('article',{className:'stack'},h('h2',null,focus.text||doc.title));
   if(focus.parent)article.append(field(t('已掌握','Learned'),mark(focus)));
-  if(window.ulemi?.ai){
+  if(window.ulemii?.ai){
     const output=h('p',{className:'passage'});
     const explain=btn(t('讲解当前分支','Explain this branch'),async()=>{
       explain.disabled=true;output.textContent=t('整理中…','Working…');
-      try {output.textContent=await window.ulemi.ai(t('用简短例子讲解选中的知识点，最后给一道自测题。','Explain the selected idea with a short example and a self-test.'),{selected:[excerpt]});}
+      try {output.textContent=await window.ulemii.ai(t('用简短例子讲解选中的知识点，最后给一道自测题。','Explain the selected idea with a short example and a self-test.'),{selected:[excerpt]});}
       catch {output.textContent=t('未生成讲解。','No explanation was generated.');}
       finally {explain.disabled=false;}
     });

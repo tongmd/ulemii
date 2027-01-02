@@ -43,7 +43,7 @@ const run=btn(t('开始比较','Compare'),async()=>{
     if (new Set(keys).size!==keys.length) throw Error(t('训练和验证问题不能重复。','Use distinct inputs for training and validation.'));
     run.disabled=true;status.textContent=t('正在评测，请保持此窗口打开。','Evaluating. Leave this window open.');
     const train=data.train,name=menu.selectedOptions[0].text;
-    const result=await window.ulemi.experiment(input);
+    const result=await window.ulemii.experiment(input);
     data.runs.unshift({...result,prompt:input.prompt,name,train});
     data.runs.length=Math.min(data.runs.length,10);
     persist();summarize();status.textContent=t('已完成，按答案去掉首尾空白后完全匹配计分。','Complete. Exact match after trimming whitespace.');

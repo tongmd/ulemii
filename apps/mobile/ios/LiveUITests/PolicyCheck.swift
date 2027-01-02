@@ -3,7 +3,7 @@ import Foundation
 @main
 struct PolicyCheck {
     static func main() {
-        let c = Connection(address: "https://liveui.example/liveui/", username: "user", password: "secret", realm: "Ulemi")
+        let c = Connection(address: "https://liveui.example/liveui/", username: "user", password: "secret", realm: "Ulemii")
         for bad in ["http://liveui.example/", "https://" + "u:p" + "@liveui.example/", "https://liveui.example/?key=secret", "https://liveui.example/#x", "file:///tmp/a", "https://liveui.example:0/"] {
             precondition(Connection.validURL(bad) == nil)
         }
@@ -11,7 +11,7 @@ struct PolicyCheck {
         for bad in ["http://liveui.example/", "https://liveui.example:444/", "https://liveui.example.attacker.test/", "https://" + "injected:credential" + "@liveui.example/"] {
             precondition(!c.contains(URL(string: bad)!))
         }
-        func accepts(host: String = "liveui.example", port: Int = 443, scheme: String = "https", realm: String = "Ulemi", method: String = NSURLAuthenticationMethodHTTPBasic, failures: Int = 0) -> Bool {
+        func accepts(host: String = "liveui.example", port: Int = 443, scheme: String = "https", realm: String = "Ulemii", method: String = NSURLAuthenticationMethodHTTPBasic, failures: Int = 0) -> Bool {
             c.accepts(host: host, port: port, protocolName: scheme, realm: realm, method: method, failures: failures)
         }
         precondition(accepts())
@@ -32,7 +32,7 @@ struct PolicyCheck {
         precondition(!c.isAppConnection)
         let privateSite = Connection.personal(password: "p")
         precondition(privateSite.isAppConnection && privateSite.url?.host == "app.ulemii.com")
-        precondition(privateSite.accepts(host:"app.ulemii.com", port:443, protocolName:"https", realm:"Ulemi", method:NSURLAuthenticationMethodHTTPBasic, failures:0))
+        precondition(privateSite.accepts(host:"app.ulemii.com", port:443, protocolName:"https", realm:"Ulemii", method:NSURLAuthenticationMethodHTTPBasic, failures:0))
         precondition(!privateSite.contains(URL(string:"https://ulemii.com/")!))
         for (tag, region, zone, expected) in [
             ("en-US", "US", "Asia/Shanghai", RegionalLanguage.zh),

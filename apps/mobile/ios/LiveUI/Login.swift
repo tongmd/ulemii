@@ -23,7 +23,7 @@ final class SystemAuthSession: NSObject, ASWebAuthenticationPresentationContextP
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
                 completion = continuation
-                let sheet = ASWebAuthenticationSession(url: url, callbackURLScheme: "ulemi") { callback, error in
+                let sheet = ASWebAuthenticationSession(url: url, callbackURLScheme: "ulemii") { callback, error in
                     Task { @MainActor in
                         if let callback { self.finish(.success(callback)) }
                         else if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin {

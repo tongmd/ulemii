@@ -5512,7 +5512,7 @@ dialog#drawer::backdrop {
 .memory-delete:hover:not(:disabled) { background: var(--bg-danger-soft); border-color: rgba(182, 72, 56, 0.18); color: var(--danger); }
 .memory-panel .quiet:disabled { color: var(--ink-muted); cursor: not-allowed; opacity: 0.52; }
 
-/* Compact optional disclosures for Ulemi memory panel */
+/* Compact optional disclosures for Ulemii memory panel */
 :is(.memory-persona, .memory-file) { min-width: 0; }
 .memory-persona { margin-top: 4px; padding-top: 2px; border-top: 1px solid var(--border-subtle); }
 .memory-persona:not([open]) { margin-bottom: -6px; }

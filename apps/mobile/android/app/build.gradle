@@ -1,10 +1,10 @@
 plugins { id 'com.android.application' }
 
 android {
-    namespace 'dev.ulemi.android'
+    namespace 'dev.ulemii.android'
     compileSdk 35
     defaultConfig {
-        applicationId 'dev.ulemi.android'
+        applicationId 'dev.ulemii.android'
         minSdk 26
         targetSdk 35
         versionCode 14

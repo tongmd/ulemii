@@ -140,12 +140,12 @@ extension BrowserModel {
         return { [weak self, weak target] envelope, completion in
             guard let self, let target, self.connection == expected, self.webView === target,
                   self.authenticated, self.workspaceReady, PhonePolicy.workspace(target.url, connection: expected) else {
-                completion(.failure(NSError(domain: "UlemiDevices", code: 1, userInfo: [NSLocalizedDescriptionKey: localText("Your workspace changed. Reopen Devices & sensors from the current account.", "工作区已更换，请从当前账户重新打开设备与传感器。")])))
+                completion(.failure(NSError(domain: "UlemiiDevices", code: 1, userInfo: [NSLocalizedDescriptionKey: localText("Your workspace changed. Reopen Devices & sensors from the current account.", "工作区已更换，请从当前账户重新打开设备与传感器。")])))
                 return
             }
             DeviceWorkspaceScriptRunner.run(text: envelope.readableText(), requestID: envelope.transferID, in: target) { [weak self, weak target] result in
                     guard let self, let target, self.connection == expected, self.webView === target else {
-                        completion(.failure(NSError(domain: "UlemiDevices", code: 2, userInfo: [NSLocalizedDescriptionKey: localText("Your workspace changed before the observations were accepted.", "工作区已更换，读数未添加。")])))
+                        completion(.failure(NSError(domain: "UlemiiDevices", code: 2, userInfo: [NSLocalizedDescriptionKey: localText("Your workspace changed before the observations were accepted.", "工作区已更换，读数未添加。")])))
                         return
                     }
                     switch result {
@@ -153,10 +153,10 @@ extension BrowserModel {
                         if let receipt = value as? [String: Any], receipt["ok"] as? Bool == true, receipt["requestID"] as? String == envelope.transferID.uuidString { completion(.success(())) }
                         else {
                             let message = (value as? [String: Any])?["message"] as? String ?? localText("The instruction field did not accept the observations. Please try again.", "无法将读数写入输入框，请重试。")
-                            completion(.failure(NSError(domain: "UlemiDevices", code: 3, userInfo: [NSLocalizedDescriptionKey: message])))
+                            completion(.failure(NSError(domain: "UlemiiDevices", code: 3, userInfo: [NSLocalizedDescriptionKey: message])))
                         }
                     case .failure:
-                        completion(.failure(NSError(domain: "UlemiDevices", code: 4, userInfo: [NSLocalizedDescriptionKey: localText("Could not reach the current instruction field. Open it and try again.", "无法访问当前输入框，请打开后重试。")])))
+                        completion(.failure(NSError(domain: "UlemiiDevices", code: 4, userInfo: [NSLocalizedDescriptionKey: localText("Could not reach the current instruction field. Open it and try again.", "无法访问当前输入框，请打开后重试。")])))
                     }
             }
         }
@@ -182,22 +182,22 @@ enum DeviceWorkspaceScriptRunner {
         webView.evaluateJavaScript(script) { [weak webView] value, error in
             if let error { completion(.failure(error)); return }
             guard let receipt = value as? [String: Any], receipt["requestID"] as? String == requestID.uuidString else {
-                completion(.failure(NSError(domain: "UlemiDevices", code: 5, userInfo: [NSLocalizedDescriptionKey: localText("The workspace did not return an observation receipt.", "工作区尚未确认收到读数。")])))
+                completion(.failure(NSError(domain: "UlemiiDevices", code: 5, userInfo: [NSLocalizedDescriptionKey: localText("The workspace did not return an observation receipt.", "工作区尚未确认收到读数。")])))
                 return
             }
             guard receipt["pending"] as? Bool == true else { completion(.success(receipt)); return }
             guard remaining > 0 else {
-                completion(.failure(NSError(domain: "UlemiDevices", code: 6, userInfo: [NSLocalizedDescriptionKey: localText("The workspace has not confirmed the observations yet. Return to Ulemii and retry.", "工作区尚未确认收到读数，请返回 Ulemii 后重试。")])))
+                completion(.failure(NSError(domain: "UlemiiDevices", code: 6, userInfo: [NSLocalizedDescriptionKey: localText("The workspace has not confirmed the observations yet. Return to Ulemii and retry.", "工作区尚未确认收到读数，请返回 Ulemii 后重试。")])))
                 return
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak webView] in
                 guard let webView else {
-                    completion(.failure(NSError(domain: "UlemiDevices", code: 7, userInfo: [NSLocalizedDescriptionKey: localText("The workspace closed before it confirmed the observations.", "工作区已关闭，未确认读数。")])))
+                    completion(.failure(NSError(domain: "UlemiiDevices", code: 7, userInfo: [NSLocalizedDescriptionKey: localText("The workspace closed before it confirmed the observations.", "工作区已关闭，未确认读数。")])))
                     return
                 }
                 // A UUID is generated natively; this query only reads the original
                 // receipt. It never replays input events or appends text again.
-                let query = "window.__ulemiDeviceObservationReceipts?.['\(requestID.uuidString)'] || null"
+                let query = "window.__ulemiiDeviceObservationReceipts?.['\(requestID.uuidString)'] || null"
                 evaluate(query, requestID: requestID, in: webView, remaining: remaining - 1, completion: completion)
             }
         }

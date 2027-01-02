@@ -5,7 +5,7 @@ import LocalAuthentication
 
 enum CredentialStore {
     enum StoreError: Error { case failed }
-    private static let lockFlag = "ulemi.biometricLock"
+    private static let lockFlag = "ulemii.biometricLock"
     private static func query(protected: Bool) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "com.stonezhang.liveui.connection",
@@ -93,7 +93,7 @@ struct MobileChallenge {
     }
 
     static func code(from callback: URL) throws -> String {
-        let prefix = "ulemi://signin?code="
+        let prefix = "ulemii://signin?code="
         guard callback.absoluteString.hasPrefix(prefix) else { throw AppLoginFailure.provider }
         let code = String(callback.absoluteString.dropFirst(prefix.count))
         guard isHex64(code) else { throw AppLoginFailure.provider }

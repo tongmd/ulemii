@@ -5,7 +5,7 @@
 <key>CFBundleLocalizations</key><array><string>en</string><string>zh</string></array>
 <key>CFBundleURLTypes</key><array><dict>
 <key>CFBundleURLName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-<key>CFBundleURLSchemes</key><array><string>ulemi</string></array>
+<key>CFBundleURLSchemes</key><array><string>ulemii</string></array>
 </dict></array>
 <key>CFBundleDisplayName</key><string>Ulemii</string>
 <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>

@@ -60,7 +60,7 @@
                 android:gravity="center"
                 android:letterSpacing="-0.015"
                 android:text="@string/login_title"
-                android:textColor="@color/ulemi_ink_primary"
+                android:textColor="@color/ulemii_ink_primary"
                 android:textSize="@dimen/auth_title_size"
                 android:textStyle="bold" />
 
@@ -74,7 +74,7 @@
                 android:letterSpacing="0.005"
                 android:lineSpacingMultiplier="1.25"
                 android:text="@string/login_welcome"
-                android:textColor="@color/ulemi_ink_secondary"
+                android:textColor="@color/ulemii_ink_secondary"
                 android:textSize="@dimen/auth_welcome_size" />
 
             <LinearLayout
@@ -91,7 +91,7 @@
 
                 <EditText
                     android:id="@+id/email"
-                    style="@style/UlemiAuthInput"
+                    style="@style/UlemiiAuthInput"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="@dimen/auth_field_gap"
@@ -105,7 +105,7 @@
 
                 <EditText
                     android:id="@+id/otp"
-                    style="@style/UlemiAuthInput"
+                    style="@style/UlemiiAuthInput"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="@dimen/auth_field_gap"
@@ -119,7 +119,7 @@
 
                 <EditText
                     android:id="@+id/password"
-                    style="@style/UlemiAuthInput"
+                    style="@style/UlemiiAuthInput"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="@dimen/auth_field_gap"
@@ -145,13 +145,13 @@
                     android:paddingTop="10dp"
                     android:paddingEnd="14dp"
                     android:paddingBottom="10dp"
-                    android:textColor="@color/ulemi_error_ink"
+                    android:textColor="@color/ulemii_error_ink"
                     android:textSize="13.5sp"
                     android:visibility="gone" />
 
                 <Button
                     android:id="@+id/submit"
-                    style="@style/UlemiPrimaryButton"
+                    style="@style/UlemiiPrimaryButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/auth_submit_margin_top"
@@ -160,7 +160,7 @@
 
                 <Button
                     android:id="@+id/local_mode"
-                    style="@style/UlemiSecondaryButton"
+                    style="@style/UlemiiSecondaryButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/auth_button_gap"
@@ -175,7 +175,7 @@
 
                     <Button
                         android:id="@+id/signup"
-                        style="@style/UlemiLinkButton"
+                        style="@style/UlemiiLinkButton"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/auth_link_margin_top"
@@ -184,7 +184,7 @@
 
                     <Button
                         android:id="@+id/forgot"
-                        style="@style/UlemiLinkButton"
+                        style="@style/UlemiiLinkButton"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/auth_link_margin_top"
@@ -194,7 +194,7 @@
 
                 <Button
                     android:id="@+id/google"
-                    style="@style/UlemiProviderButton"
+                    style="@style/UlemiiProviderButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/auth_button_gap"
@@ -203,7 +203,7 @@
 
                 <Button
                     android:id="@+id/github"
-                    style="@style/UlemiProviderButton"
+                    style="@style/UlemiiProviderButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/auth_button_gap"
@@ -212,7 +212,7 @@
 
                 <Button
                     android:id="@+id/workspace"
-                    style="@style/UlemiSubduedButton"
+                    style="@style/UlemiiSubduedButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/auth_link_margin_top"
@@ -227,7 +227,7 @@
 
                     <Button
                         android:id="@+id/back"
-                        style="@style/UlemiLinkButton"
+                        style="@style/UlemiiLinkButton"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/auth_link_margin_top"
@@ -237,7 +237,7 @@
 
                     <Button
                         android:id="@+id/resend"
-                        style="@style/UlemiLinkButton"
+                        style="@style/UlemiiLinkButton"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/auth_link_margin_top"
@@ -248,7 +248,7 @@
 
                 <Button
                     android:id="@+id/alternate"
-                    style="@style/UlemiSecondaryButton"
+                    style="@style/UlemiiSecondaryButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/auth_button_gap"
@@ -264,6 +264,6 @@
         android:layout_height="@dimen/login_progress_size"
         android:layout_gravity="center"
         android:indeterminate="true"
-        android:indeterminateTint="@color/ulemi_accent"
+        android:indeterminateTint="@color/ulemii_accent"
         android:visibility="gone" />
 </FrameLayout>

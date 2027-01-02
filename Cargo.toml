@@ -27,9 +27,9 @@ thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }
 uuid = { version = "1", features = ["v4"] }
-ulemi-core = { path = "crates/ulemi-core" }
-ulemi-store = { path = "crates/ulemi-store" }
-ulemi-tools = { path = "crates/ulemi-tools" }
+ulemii-core = { path = "crates/ulemii-core" }
+ulemii-store = { path = "crates/ulemii-store" }
+ulemii-tools = { path = "crates/ulemii-tools" }
 
 [profile.release]
 lto = "thin"

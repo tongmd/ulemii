@@ -50,12 +50,12 @@ jobs:
           xcrun simctl install "$LIVEUI_SIMULATOR" "$RUNNER_TEMP/liveui-simulator/Build/Products/Debug-iphonesimulator/LiveUI.app"
           mkdir -p mobile-artifacts
           xcrun simctl io "$LIVEUI_SIMULATOR" recordVideo --codec=h264 mobile-artifacts/ios-launch.mp4 &
-          ULEMI_RECORD_PID=$!
+          ULEMII_RECORD_PID=$!
           sleep 1
           xcrun simctl launch "$LIVEUI_SIMULATOR" com.stonezhang.liveui
           sleep 4
-          kill -INT "$ULEMI_RECORD_PID"
-          wait "$ULEMI_RECORD_PID" || true
+          kill -INT "$ULEMII_RECORD_PID"
+          wait "$ULEMII_RECORD_PID" || true
           test -s mobile-artifacts/ios-launch.mp4
           xcrun simctl io "$LIVEUI_SIMULATOR" screenshot mobile-artifacts/ios-login.png
           xcrun simctl terminate "$LIVEUI_SIMULATOR" com.stonezhang.liveui
@@ -97,16 +97,16 @@ jobs:
           export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android26-clang"
           export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android26-clang"
-          cargo build --locked --release -p ulemi-android --target aarch64-linux-android
+          cargo build --locked --release -p ulemii-android --target aarch64-linux-android
           mkdir -p apps/mobile/android/app/src/main/jniLibs/arm64-v8a
-          cp target/aarch64-linux-android/release/libulemi_android.so \
-            apps/mobile/android/app/src/main/jniLibs/arm64-v8a/libulemi_android.so
-      - name: Build, test, and lint Ulemi Android APK
+          cp target/aarch64-linux-android/release/libulemii_android.so \
+            apps/mobile/android/app/src/main/jniLibs/arm64-v8a/libulemii_android.so
+      - name: Build, test, and lint Ulemii Android APK
         working-directory: apps/mobile/android
         run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleRelease lintDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: Ulemi-android-debug
+          name: Ulemii-android-debug
           path: apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7

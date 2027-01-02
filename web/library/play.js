@@ -51,7 +51,7 @@ function round(state,scene,step,reset,begin=()=>{}) {
       best.best=state.score;
       write('scores',best);
     }
-    window.ulemi?.setContext({score:state.score,best:best.best});
+    window.ulemii?.setContext({score:state.score,best:best.best});
   }
   function tick(now) {
     if (!playing) return;

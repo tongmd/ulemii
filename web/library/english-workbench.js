@@ -52,11 +52,11 @@ documents(stories,({doc,text,state,save,draw})=>{
       write('vocabulary',favorite);vocabulary();add.textContent=t('已保存','Saved');
     },'primary');
     const row=h('div',{className:'actions'},add);
-    if(window.ulemi?.ai) {
+    if(window.ulemii?.ai) {
       const explain=btn(t('查询语境词义','Explain word'),async()=>{
         explain.disabled=true;
         try {
-          const result=await window.ulemi.ai(t('只给出这个英文单词在例句里的中文释义和词性，限四十字。','Define the word in this sentence in under twenty words.'),{selected:[key,sentence]});
+          const result=await window.ulemii.ai(t('只给出这个英文单词在例句里的中文释义和词性，限四十字。','Define the word in this sentence in under twenty words.'),{selected:[key,sentence]});
           if(result)meaning.value=String(result).slice(0,140);
         } catch {notify(t('未查到释义，可自行填写。','Enter your own definition.'));}
         finally {explain.disabled=false;}
@@ -64,7 +64,7 @@ documents(stories,({doc,text,state,save,draw})=>{
       row.append(explain);
     }
     details.replaceChildren(h('h2',null,key),h('p',{lang:'en'},sentence),field(t('词义','Meaning'),meaning),row);
-    window.ulemi?.setContext({title:doc.title,selected:[key,sentence]});
+    window.ulemii?.setContext({title:doc.title,selected:[key,sentence]});
     details.scrollIntoView({block:'nearest'});
   }
   const tokens=[];
@@ -99,7 +99,7 @@ documents(stories,({doc,text,state,save,draw})=>{
     test.replaceChildren(h('p',{lang:'en'},input),answers);
   }
   vocabulary();
-  window.ulemi?.setContext({title:doc.title,selected:[page]});
+  window.ulemii?.setContext({title:doc.title,selected:[page]});
   return [h('small',{className:'muted'},t('点一个词查看释义。','Tap a word to study it.')),article,nav,details,
     btn(t('完形小测','Cloze quiz'),quiz,'primary'),test,saved];
 });
