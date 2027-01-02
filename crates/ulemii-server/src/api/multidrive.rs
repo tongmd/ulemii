@@ -127,7 +127,8 @@ pub(super) fn configured_for(state: &State) -> Option<Endpoint> {
 
 fn local_control_allowed(state: &State) -> bool {
     !state.guest
-        && (state.multidrive_local || std::env::var("ULEMII_MULTIDRIVE_LOCAL").as_deref() == Ok("1"))
+        && (state.multidrive_local
+            || std::env::var("ULEMII_MULTIDRIVE_LOCAL").as_deref() == Ok("1"))
 }
 
 pub(super) fn key() -> String {

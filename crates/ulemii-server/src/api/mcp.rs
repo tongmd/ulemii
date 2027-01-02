@@ -212,7 +212,10 @@ fn revision(row: Option<&Value>) -> &str {
     row.and_then(|v| v["revision"].as_str()).unwrap_or("")
 }
 
-pub(super) fn revisions(state: &State, db: &ulemii_store::StoreSnapshot) -> HashMap<String, String> {
+pub(super) fn revisions(
+    state: &State,
+    db: &ulemii_store::StoreSnapshot,
+) -> HashMap<String, String> {
     servers(state)
         .iter()
         .filter_map(|s| {

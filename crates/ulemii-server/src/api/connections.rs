@@ -125,7 +125,11 @@ pub(super) fn mark_used(state: &State, key: String, revision: &str) {
     });
 }
 
-fn connected<'a>(state: &State, db: &'a ulemii_store::StoreSnapshot, id: &str) -> Option<&'a Value> {
+fn connected<'a>(
+    state: &State,
+    db: &'a ulemii_store::StoreSnapshot,
+    id: &str,
+) -> Option<&'a Value> {
     let row = db.get(Table::Preferences, &key(id))?;
     if row["source"] == "host" && enabled(state)
         || row["source"] == "oauth" && oauth::for_service(id).is_some()
@@ -152,7 +156,10 @@ pub(super) fn statuses(state: &State) -> std::collections::BTreeMap<String, &'st
         .collect()
 }
 
-pub(super) fn revisions(state: &State, db: &ulemii_store::StoreSnapshot) -> HashMap<String, String> {
+pub(super) fn revisions(
+    state: &State,
+    db: &ulemii_store::StoreSnapshot,
+) -> HashMap<String, String> {
     SERVICES
         .iter()
         .filter_map(|id| {

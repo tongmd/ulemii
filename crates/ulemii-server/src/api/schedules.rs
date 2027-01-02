@@ -980,8 +980,7 @@ mod tests {
     }
 
     async fn put_app(store: &Store, version: u64) {
-        let app =
-            json!({"id":"pack","version":version,"spec":ulemii_core::demo("packing",true).unwrap()});
+        let app = json!({"id":"pack","version":version,"spec":ulemii_core::demo("packing",true).unwrap()});
         store
             .write(Mutation {
                 changes: vec![Change(Table::Apps, account_key("pack"), Some(app))],
